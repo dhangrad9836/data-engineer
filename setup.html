@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Setup — MRI Ops Lab</title>
+  <meta name="description" content="Install Python, git and the project packages, create a virtual environment and download the MRI operations dataset before starting project 01.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="setup.html" aria-current="page">Setup</a>
+      <a href="dataset.html">Dataset</a>
+      <a href="index.html#path">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="index.html">MRI Ops Lab</a><span>/</span> Setup
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Before project 01</p>
+      <h1>Set up your machine</h1>
+      <p>About 30 minutes, once. After this you can start any project on the site, and each new project is a new repository built on the same layout.</p>
+      <div class="meta-row">
+        <span class="tag">30 minutes</span>
+        <span class="tag">Windows · macOS · Linux</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#python">1. Python</a></li>
+          <li><a href="#git">2. Git and GitHub</a></li>
+          <li><a href="#project">3. Create the project</a></li>
+          <li><a href="#venv">4. Virtual environment</a></li>
+          <li><a href="#data">5. Get the dataset</a></li>
+          <li><a href="#smoke">6. Smoke test</a></li>
+          <li><a href="#editor">7. Editor</a></li>
+          <li><a href="#commit">8. First commit</a></li>
+          <li><a href="#trouble">When it breaks</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Already set up?</strong>
+          If <code>python --version</code>, <code>git --version</code> and <code>duckdb</code> all work, skip to <a href="projects/sql-foundations.html">project 01</a>.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="python">
+          <div class="step-head"><span class="step-num">01</span><h2>Install Python 3.11 or newer</h2></div>
+          <p>Use CPython from python.org or from your package manager. Prefer 3.12: every package used on this site has a ready wheel for it. If you already have Python 3.11 or newer, skip this step.</p>
+          <p>On Windows, <code>winget</code> is the least error-prone route:</p>
+          <pre data-lang="powershell"><code>winget install Python.Python.3.12
+py -3.12 --version</code></pre>
+          <p>On macOS, use Homebrew. On Debian or Ubuntu, use <code>apt</code>:</p>
+          <pre data-lang="bash"><code># macOS
+brew install python@3.12
+python3.12 --version
+
+# Debian / Ubuntu
+sudo apt update
+sudo apt install python3 python3-venv python3-pip
+python3 --version</code></pre>
+          <div class="callout callout-warn">
+            <strong>Windows Store Python</strong>
+            The Store build works, but it puts Python in a protected folder that some tools handle badly. If you have a choice, install from python.org or with <code>winget</code>.
+          </div>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>python --version</code> (or <code>py -3.12 --version</code> on Windows) prints 3.11 or newer. If the command is not found, close and reopen your terminal so it sees the new <code>PATH</code>.
+          </div>
+        </section>
+
+        <section class="step" id="git">
+          <div class="step-head"><span class="step-num">02</span><h2>Install git and make a GitHub account</h2></div>
+          <p>Git is how each project becomes visible work. You need it for the repositories and for the capstone dashboard on GitHub Pages.</p>
+          <pre data-lang="bash"><code>git --version
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"</code></pre>
+          <p>Install from <a href="https://git-scm.com/downloads">git-scm.com/downloads</a> (it also installs Git Bash on Windows) and create an account at <a href="https://github.com/signup">github.com/signup</a>.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>git --version</code> prints something like <code>git version 2.4x.x</code>, and <code>git config --global user.name</code> prints the name you set.
+          </div>
+        </section>
+
+        <section class="step" id="project">
+          <div class="step-head"><span class="step-num">03</span><h2>Create a folder per project</h2></div>
+          <p>One repository per project reads best on GitHub. Name them so the portfolio sorts correctly: <code>mri-ops-01-sql-foundations</code>, <code>mri-ops-02-sql-joins-windows</code>, and so on. If you would rather have one repository with a folder per project, that works too, but the per-project README is not optional either way.</p>
+          <pre data-lang="bash"><code>mkdir mri-ops-01-sql-foundations
+cd mri-ops-01-sql-foundations
+git init
+mkdir data sql</code></pre>
+          <p>Every project follows the same shape, so the commands are predictable:</p>
+          <div class="table-wrap">
+            <table>
+              <caption>Project layout</caption>
+              <thead>
+                <tr><th>Path</th><th>What goes in it</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>data/</code></td><td>The CSV files, plus any cleaned or generated tables.</td></tr>
+                <tr><td><code>sql/</code></td><td>One <code>.sql</code> file per question, named <code>01_counts.sql</code>.</td></tr>
+                <tr><td><code>README.md</code></td><td>Question, approach, result, limitation.</td></tr>
+                <tr><td><code>.gitignore</code></td><td><code>.venv/</code>, <code>*.duckdb</code>, <code>__pycache__/</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="step" id="venv">
+          <div class="step-head"><span class="step-num">04</span><h2>Create a virtual environment and install packages</h2></div>
+          <p>A virtual environment keeps each project's packages separate from your system Python. Create it once per project, then activate it every time you open a terminal for that project.</p>
+          <pre data-lang="bash"><code>python -m venv .venv
+
+# Windows (Command Prompt or Git Bash)
+source .venv/Scripts/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+
+# macOS / Linux
+source .venv/bin/activate
+
+python -m pip install --upgrade pip</code></pre>
+          <p>Install only what the project needs. Across the site that is four packages:</p>
+          <div class="table-wrap">
+            <table>
+              <caption>Packages by project</caption>
+              <thead>
+                <tr><th>Package</th><th>Used in</th><th>Why</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>duckdb</code></td><td>01, 02, 05, 06, 07, 08</td><td>An in-process SQL database that reads CSV files directly.</td></tr>
+                <tr><td><code>pandas</code></td><td>03, 04, 08</td><td>Profiling, cleaning and inspecting tabular data.</td></tr>
+                <tr><td><code>pydicom</code></td><td>04</td><td>Reading DICOM metadata and writing test files.</td></tr>
+                <tr><td><code>dbt-duckdb</code></td><td>06</td><td>The dbt adapter that builds models into DuckDB.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <pre data-lang="bash"><code># project 01 and 02
+python -m pip install duckdb
+
+# project 03
+python -m pip install pandas
+
+# project 04
+python -m pip install pydicom pandas
+
+# project 06
+python -m pip install dbt-duckdb</code></pre>
+          <div class="callout callout-warn">
+            <strong>PowerShell blocks activation</strong>
+            If you see "running scripts is disabled on this system", use Command Prompt or Git Bash instead. If you must use PowerShell, allow only local scripts for your user: <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code>.
+          </div>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Your prompt starts with <code>(.venv)</code>, and <code>python -c "import duckdb; print(duckdb.__version__)"</code> prints a version number.
+          </div>
+        </section>
+
+        <section class="step" id="data">
+          <div class="step-head"><span class="step-num">05</span><h2>Get the dataset</h2></div>
+          <p>Download the six CSV files from the <a href="dataset.html">dataset page</a> and save them into <code>data/</code>. The files are small, so commit them: anyone cloning your repository can reproduce your results without hunting for data.</p>
+          <p>If you would rather generate them, the generator is part of this site. Download it, then run it from the repository root:</p>
+          <pre data-lang="bash"><code>python generate_mri_ops_data.py</code></pre>
+          <p>The script is seeded, so it always produces the same files, and it prints the row counts plus the deliberate data quirks. You should see 1,820 scan rows, 1,788 distinct scan ids and 32 duplicate rows.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>ls data</code> lists <code>scanners.csv</code>, <code>protocols.csv</code>, <code>scans.csv</code>, <code>reports.csv</code>, <code>radiologists.csv</code> and <code>equipment_events.csv</code>.
+          </div>
+        </section>
+
+        <section class="step" id="smoke">
+          <div class="step-head"><span class="step-num">06</span><h2>Run a smoke test</h2></div>
+          <p>Before writing any project code, prove that Python, DuckDB and the CSV path all work together. Create <code>smoke_test.py</code> in the project folder:</p>
+          <pre data-lang="python"><code>import duckdb
+
+con = duckdb.connect()
+row = con.sql("SELECT COUNT(*) AS scans FROM read_csv_auto('data/scans.csv')").fetchone()
+print(f"scans.csv has {row[0]} rows")</code></pre>
+          <p>Run it:</p>
+          <pre data-lang="bash"><code>python smoke_test.py</code></pre>
+          <p>It should print <code>scans.csv has 1820 rows</code>. That single line proves the interpreter, the package and the relative path are all correct; if it fails, you know the problem is setup, not your SQL.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The output is <code>scans.csv has 1820 rows</code>. Delete <code>smoke_test.py</code> afterwards or keep it: it costs nothing and catches broken environments early.
+          </div>
+        </section>
+
+        <section class="step" id="editor">
+          <div class="step-head"><span class="step-num">07</span><h2>Choose an editor</h2></div>
+          <p>VS Code is a good default: open the project folder, install the Python extension, and use the built-in terminal so the virtual environment is already active. A SQL syntax highlighter is useful but not required.</p>
+          <p>Optional, for people who prefer a database prompt: install the DuckDB command-line tool and open the warehouse file with <code>duckdb warehouse.duckdb</code>. The projects use Python to run SQL, so the CLI is a convenience, not a dependency.</p>
+          <div class="callout callout-note">
+            <strong>Habit</strong>
+            Keep a terminal open in the project root, with <code>(.venv)</code> visible in the prompt. Most "it works in my editor but not in the terminal" problems are a missing virtual environment.
+          </div>
+        </section>
+
+        <section class="step" id="commit">
+          <div class="step-head"><span class="step-num">08</span><h2>Make the first commit</h2></div>
+          <p>Add a <code>.gitignore</code> so the environment and database files stay out of git:</p>
+          <pre data-lang="text"><code>.venv/
+__pycache__/
+*.duckdb
+.DS_Store</code></pre>
+          <p>Then commit and push. Create the empty repository on GitHub first, then connect it:</p>
+          <pre data-lang="bash"><code>git add .
+git commit -m "Start MRI Ops Lab project 01"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-01-sql-foundations.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Your repository page on GitHub shows <code>README.md</code>, <code>data/</code>, <code>sql/</code> and <code>.gitignore</code> on the <code>main</code> branch.
+          </div>
+        </section>
+
+        <section class="step" id="trouble">
+          <div class="step-head"><span class="step-num">09</span><h2>When it breaks</h2></div>
+          <div class="table-wrap">
+            <table>
+              <caption>Common setup failures</caption>
+              <thead>
+                <tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>python: command not found</code></td><td>The terminal predates the install, or the installer skipped PATH.</td><td>Reopen the terminal. On Windows try <code>py -3.12</code>; if that fails, reinstall and tick "Add python.exe to PATH".</td></tr>
+                <tr><td><code>No module named duckdb</code></td><td>Packages were installed into system Python, not the environment.</td><td>Activate <code>.venv</code>, then <code>python -m pip install duckdb</code>.</td></tr>
+                <tr><td>PowerShell: scripts disabled</td><td>Execution policy blocks <code>Activate.ps1</code>.</td><td>Use Command Prompt or Git Bash, or allow local scripts for your user with <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code>.</td></tr>
+                <tr><td><code>IO Error: Could not read ...</code></td><td>Wrong working directory, so the relative <code>data/</code> path does not exist.</td><td>Run commands from the project root: <code>ls data</code> must list the CSVs.</td></tr>
+                <tr><td><code>database is locked</code></td><td>Another Python process or the DuckDB CLI has the same file open.</td><td>Close the other process, or use an in-memory database for experiments.</td></tr>
+                <tr><td>Dates look wrong after parsing</td><td><code>scheduled_at</code> mixes <code>yyyy-mm-dd</code> and <code>dd/mm/yyyy</code>.</td><td>Do not guess: use <code>dayfirst=True</code> in pandas and <code>try_strptime</code> in DuckDB, as project 03 does.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Every row in the table above maps to a message you can read. When a step on this site fails, find the message here first, before changing any of your code.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="index.html">
+        <span class="pager-label">Previous</span>
+        Home
+      </a>
+      <a class="pager-next" href="projects/sql-foundations.html">
+        <span class="pager-label">Next</span>
+        Project 01 · Explore the scan log with SQL
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="index.html">Home</a>
+      <a href="dataset.html">Dataset</a>
+      <a href="projects/sql-foundations.html">Project 01</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

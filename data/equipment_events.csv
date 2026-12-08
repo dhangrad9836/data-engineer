@@ -1,0 +1,54 @@
+event_id,scanner_id,event_type,started_at,ended_at,downtime_minutes,notes
+EVT-0001,SCN-01,planned_maintenance,2025-04-04 21:30,2025-04-04 22:56,86,six-monthly planned service
+EVT-0002,SCN-01,planned_maintenance,2025-10-28 18:30,2025-10-28 22:26,236,six-monthly planned service
+EVT-0003,SCN-01,planned_maintenance,2025-03-16 18:30,2025-03-16 20:03,93,six-monthly planned service
+EVT-0004,SCN-01,planned_maintenance,2025-10-29 21:30,2025-10-29 23:46,136,six-monthly planned service
+EVT-0005,SCN-01,planned_maintenance,2025-12-17 19:30,2025-12-17 23:00,210,six-monthly planned service
+EVT-0006,SCN-01,unscheduled_downtime,2025-09-02 21:00,2025-09-03 00:57,237,rf amplifier over-temperature
+EVT-0007,SCN-01,planned_maintenance,2025-09-01 21:30,2025-09-01 23:52,142,six-monthly planned service
+EVT-0008,SCN-01,planned_maintenance,2025-03-19 21:00,2025-03-19 23:47,167,six-monthly planned service
+EVT-0009,SCN-02,unscheduled_downtime,2025-01-06 15:15,2025-01-06 18:54,219,quench pipe pressure alarm
+EVT-0010,SCN-02,unscheduled_downtime,2025-10-26 17:15,2025-10-26 21:30,255,gradient coil fault
+EVT-0011,SCN-02,planned_maintenance,2025-05-19 21:00,2025-05-19 23:09,129,six-monthly planned service
+EVT-0012,SCN-02,software_update,2025-01-18 21:00,2025-01-18 21:52,52,reconstruction pipeline update
+EVT-0013,SCN-02,unscheduled_downtime,2025-05-18 13:15,2025-05-18 16:17,182,helium compressor trip
+EVT-0014,SCN-02,unscheduled_downtime,2025-03-30 12:45,2025-03-30 17:17,272,gradient coil fault
+EVT-0015,SCN-02,unscheduled_downtime,2025-04-01 13:15,2025-04-01 15:46,151,quench pipe pressure alarm
+EVT-0016,SCN-03,software_update,2025-04-24 21:00,2025-04-24 22:38,98,reconstruction pipeline update
+EVT-0017,SCN-03,calibration,2025-08-29 07:00,2025-08-29 08:17,77,phantom scan and gradient calibration
+EVT-0018,SCN-03,unscheduled_downtime,2025-02-08 08:00,2025-02-08 10:00,120,helium compressor trip
+EVT-0019,SCN-03,unscheduled_downtime,2025-11-12 02:45,2025-11-12 06:57,252,chiller low flow alarm
+EVT-0020,SCN-03,unscheduled_downtime,2025-04-11 04:45,2025-04-11 08:23,218,patient table interlock
+EVT-0021,SCN-03,calibration,2025-02-01 08:00,2025-02-01 09:25,85,phantom scan and gradient calibration
+EVT-0022,SCN-04,unscheduled_downtime,2025-05-13 20:45,2025-05-13 23:17,152,gradient coil fault
+EVT-0023,SCN-04,planned_maintenance,2025-07-17 20:30,2025-07-17 21:43,73,six-monthly planned service
+EVT-0024,SCN-04,unscheduled_downtime,2025-07-01 20:00,2025-07-02 00:04,244,chiller low flow alarm
+EVT-0025,SCN-04,planned_maintenance,2025-03-28 20:30,2025-03-28 22:17,107,six-monthly planned service
+EVT-0026,SCN-04,planned_maintenance,2025-06-20 18:30,2025-06-20 20:47,137,six-monthly planned service
+EVT-0027,SCN-05,planned_maintenance,2025-10-31 18:30,2025-10-31 21:08,158,six-monthly planned service
+EVT-0028,SCN-05,unscheduled_downtime,2025-04-28 17:00,2025-04-28 20:34,214,quench pipe pressure alarm
+EVT-0029,SCN-05,software_update,2025-04-18 19:00,2025-04-18 20:08,68,reconstruction pipeline update
+EVT-0030,SCN-05,planned_maintenance,2025-02-18 18:30,2025-02-18 21:19,169,six-monthly planned service
+EVT-0031,SCN-05,planned_maintenance,2025-09-07 19:30,2025-09-07 21:53,143,six-monthly planned service
+EVT-0032,SCN-06,planned_maintenance,2025-03-16 19:00,2025-03-16 21:13,133,six-monthly planned service
+EVT-0033,SCN-06,planned_maintenance,2025-03-30 18:30,2025-03-30 19:32,62,six-monthly planned service
+EVT-0034,SCN-06,unscheduled_downtime,2025-04-02 05:45,2025-04-02 08:12,147,helium compressor trip
+EVT-0035,SCN-06,planned_maintenance,2025-07-03 20:00,2025-07-03 22:11,131,six-monthly planned service
+EVT-0036,SCN-06,planned_maintenance,2025-11-21 20:00,2025-11-21 22:59,179,six-monthly planned service
+EVT-0037,SCN-06,planned_maintenance,2025-01-28 21:30,2025-01-29 01:02,212,six-monthly planned service
+EVT-0038,SCN-07,planned_maintenance,2025-12-17 21:30,2025-12-17 23:35,125,six-monthly planned service
+EVT-0039,SCN-07,calibration,2025-01-26 07:30,2025-01-26 08:38,68,phantom scan and gradient calibration
+EVT-0040,SCN-07,planned_maintenance,2025-01-06 20:30,2025-01-06 22:29,119,six-monthly planned service
+EVT-0041,SCN-07,unscheduled_downtime,2025-09-08 20:00,2025-09-08 23:08,188,helium compressor trip
+EVT-0042,SCN-07,unscheduled_downtime,2025-06-27 12:45,2025-06-27 17:22,277,chiller low flow alarm
+EVT-0043,SCN-07,planned_maintenance,2025-07-24 20:30,2025-07-25 00:17,227,six-monthly planned service
+EVT-0044,SCN-07,software_update,2025-12-08 21:00,2025-12-08 22:39,99,reconstruction pipeline update
+EVT-0045,SCN-07,unscheduled_downtime,2025-03-01 17:15,2025-03-01 18:59,104,head coil connector replaced
+EVT-0046,SCN-07,planned_maintenance,2025-03-17 20:30,2025-03-17 23:23,173,six-monthly planned service
+EVT-0047,SCN-08,planned_maintenance,2025-11-30 18:00,2025-11-30 21:54,234,six-monthly planned service
+EVT-0048,SCN-08,software_update,2025-03-31 22:00,2025-03-31 22:58,58,reconstruction pipeline update
+EVT-0049,SCN-08,unscheduled_downtime,2025-02-10 12:15,2025-02-10 12:44,29,patient table interlock
+EVT-0050,SCN-08,planned_maintenance,2025-10-07 21:00,2025-10-07 22:07,67,six-monthly planned service
+EVT-0051,SCN-08,unscheduled_downtime,2025-11-24 06:00,2025-11-24 06:52,52,quench pipe pressure alarm
+EVT-0052,SCN-08,planned_maintenance,2025-07-20 18:00,2025-07-20 21:04,184,six-monthly planned service
+EVT-0053,SCN-08,unscheduled_downtime,2025-11-04 21:15,2025-11-04 21:32,17,rf amplifier over-temperature

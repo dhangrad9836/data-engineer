@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 03 — Clean a messy scan log with pandas — MRI Ops Lab</title>
+  <meta name="description" content="Project 03: build a repeatable pandas cleaning script for the MRI scan export — profile, dedupe, parse two date formats, normalise flags, flag impossible durations and export a clean table.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 03
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 03 · Python</p>
+      <h1>Clean a messy scan log with pandas</h1>
+      <p>In SQL you learned what is wrong with the export. Now you write the fix as code, because the next export will arrive next month with the same defects and a new analyst should not have to rediscover them. The deliverable is a script that turns the raw CSV into a typed table, prints what it repaired, and refuses to run if the result breaks its own rules.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Beginner</span>
+        <span class="tag">3–4 hours</span>
+        <span class="tag">pandas</span>
+        <span class="tag">Python</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. Create the project</a></li>
+          <li><a href="#step-2">2. Load as text and profile</a></li>
+          <li><a href="#step-3">3. Remove duplicates</a></li>
+          <li><a href="#step-4">4. Parse two date formats</a></li>
+          <li><a href="#step-5">5. Normalise flags and regions</a></li>
+          <li><a href="#step-6">6. Durations and impossible scans</a></li>
+          <li><a href="#step-7">7. Blank ids to nulls</a></li>
+          <li><a href="#step-8">8. Validate and export</a></li>
+          <li><a href="#step-9">9. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="sql-foundations.html">project 01</a>. You need the six CSVs in <code>data/</code> and pandas installed in an active virtual environment: <code>python -m pip install pandas</code>.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> <code>clean_scans.py</code>, a script that reads <code>data/scans.csv</code> exactly as exported and writes <code>data/clean_scans.csv</code> with typed columns, deduplicated ids and an honest <code>duration_minutes</code>.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Read a CSV without pandas silently turning blanks into <code>NaN</code> or dates into objects you did not expect.</li>
+            <li>Profile a dataframe before changing it: shape, value counts, distinct values.</li>
+            <li>Parse mixed date formats with <code>format="mixed"</code> and <code>dayfirst=True</code>, and prove it worked.</li>
+            <li>Map messy flags to nullable booleans, and keep data errors visible instead of dropping rows.</li>
+            <li>Fail loudly with assertions instead of exporting a table that is quietly wrong.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "Which defects does the export contain, what did the cleaning script do to each one, and how many rows survived?"</p>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Create the project</h2></div>
+          <pre data-lang="bash"><code>mkdir mri-ops-03-python-cleaning
+cd mri-ops-03-python-cleaning
+git init
+mkdir data
+
+# copy the six CSVs into data/, then:
+python -m venv .venv
+source .venv/Scripts/activate      # Windows
+# source .venv/bin/activate         # macOS / Linux
+python -m pip install pandas</code></pre>
+          <p>Name the output <code>clean_scans.csv</code> and never overwrite <code>scans.csv</code>. The raw export is evidence: if a cleaning decision is later questioned, the original row still has to be there.</p>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Load as text and profile</h2></div>
+          <p>Create <code>clean_scans.py</code>. The first version only reads and describes the data; resist the urge to fix anything before you have looked at it.</p>
+          <pre data-lang="python"><code>"""Clean the raw MRI scan export into a typed, reproducible table."""
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+RAW = ROOT / "data" / "scans.csv"
+CLEAN = ROOT / "data" / "clean_scans.csv"
+
+
+def load_raw(path: Path) -> pd.DataFrame:
+    """Read every column as text so nothing is silently coerced."""
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
+
+
+def main() -> None:
+    raw = load_raw(RAW)
+    print(f"rows: {len(raw)}, columns: {len(raw.columns)}")
+    print(raw["status"].value_counts())
+    print(sorted(raw["body_region"].unique()))
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          <p>Run it:</p>
+          <pre data-lang="bash"><code>python clean_scans.py</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>rows: 1820, columns: 11</code>; <code>completed 1592</code>, <code>cancelled 123</code>, <code>no_show 105</code>; and 15 region strings, including <code>' NEURO'</code> and <code>'neuro '</code>.
+          </div>
+          <p><code>dtype=str</code> keeps every column as text, and <code>keep_default_na=False</code> stops pandas from turning an empty string into <code>NaN</code> before you have decided what it means. Both defaults are reasonable in general and wrong here: you want the file as it is, then you decide what each blank means.</p>
+          <div class="callout callout-warn">
+            <strong>The trap this avoids</strong>
+            With default settings, <code>patient_id</code> would come back as an integer in one column and a string in another, and a blank technologist would be indistinguishable from a missing one before you even saw it. Load as text first; type deliberately afterwards.
+          </div>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>Remove the duplicate rows</h2></div>
+          <p>Add a function and call it from <code>main</code>. Print the number of duplicates: a cleaning script that repairs something silently is a script nobody trusts.</p>
+          <pre data-lang="python"><code>def deduplicate(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep one row per scan_id: the export appended a second copy."""
+    duplicates = df.duplicated(subset=["scan_id"]).sum()
+    print(f"duplicate scan_id rows: {duplicates}")
+    return df.drop_duplicates(subset=["scan_id"], keep="first").copy()</code></pre>
+          <p>Call it in <code>main</code>:</p>
+          <pre data-lang="python"><code>    scans = deduplicate(raw)
+    print(f"rows after dedupe: {len(scans)}")</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>duplicate scan_id rows: 32</code> and <code>rows after dedupe: 1788</code>.
+          </div>
+          <p><code>subset=["scan_id"]</code> says what makes a row a duplicate. Without it, pandas compares every column and misses a duplicate whose <code>scheduled_at</code> was formatted differently by the two exports. The <code>.copy()</code> avoids the chained-assignment warning pandas raises when you later add columns.</p>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Parse two date formats</h2></div>
+          <p>Add a function that parses all three timestamp columns. <code>scheduled_at</code> mixes two formats; <code>started_at</code> and <code>ended_at</code> are ISO but can be empty.</p>
+          <pre data-lang="python"><code>def parse_dates(df: pd.DataFrame) -> pd.DataFrame:
+    """Parse the mixed formats: 88% ISO and 12% dd/mm/yyyy."""
+    df["scheduled_at"] = pd.to_datetime(
+        df["scheduled_at"], format="mixed", dayfirst=True, errors="coerce"
+    )
+    df["started_at"] = pd.to_datetime(df["started_at"], errors="coerce")
+    df["ended_at"] = pd.to_datetime(df["ended_at"], errors="coerce")
+    return df</code></pre>
+          <p>Call it, then prove it on one known row:</p>
+          <pre data-lang="python"><code>    scans = parse_dates(scans)
+    print(f"unparsed scheduled_at: {scans['scheduled_at'].isna().sum()}")
+    print(scans.loc[scans["scan_id"] == "S01009", ["scheduled_at", "started_at"]])</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>unparsed scheduled_at: 0</code>, and <code>S01009</code> shows <code>scheduled_at 2025-01-02 13:30:00</code> with <code>started_at 2025-02-20 15:42:00</code>. The booked date is 2 January, not 1 February.
+          </div>
+          <p><code>format="mixed"</code> tells pandas to infer each value separately, and <code>dayfirst=True</code> resolves ambiguous slash dates the way this export means them. Without both, pandas either raises on the slash rows or interprets them with American month-first order, silently moving scans into the wrong month.</p>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>Normalise the flags and regions</h2></div>
+          <p>One function, two cleanups: collapse the region spellings and map the contrast strings to a nullable boolean.</p>
+          <pre data-lang="python"><code>def normalise(df: pd.DataFrame) -> pd.DataFrame:
+    """Collapse region spellings and map contrast strings to a boolean."""
+    df["body_region"] = df["body_region"].str.strip().str.upper()
+
+    df["contrast_used"] = (
+        df["contrast_used"]
+        .str.strip()
+        .str.lower()
+        .map({"y": True, "yes": True, "n": False})
+        .astype("boolean")
+    )
+    return df</code></pre>
+          <p>Call it and print what came back:</p>
+          <pre data-lang="python"><code>    scans = normalise(scans)
+    print(sorted(scans["body_region"].unique()))
+    print(scans["contrast_used"].value_counts(dropna=False))</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Six regions: <code>BODY</code>, <code>CARDIAC</code>, <code>MSK</code>, <code>NEURO</code>, <code>SPINE</code>, <code>VASCULAR</code>. Contrast counts: <code>False 1379</code>, <code>True 369</code>, <code>&lt;NA&gt; 40</code>.
+          </div>
+          <p><code>.astype("boolean")</code> gives a nullable boolean instead of turning <code>NaN</code> into <code>False</code>, because <code>bool</code> cannot hold a missing value. Those 40 nulls are honest: a blank flag means nobody recorded it, not that no contrast was used. If a decision requires a non-null flag, that becomes an explicit business rule, not a side effect of the dtype.</p>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Durations and impossible scans</h2></div>
+          <p>Duration is derived, so it belongs in code, not in the export. Compute it, count the rows that cannot be true, and keep them visible.</p>
+          <pre data-lang="python"><code>def add_durations(df: pd.DataFrame) -> pd.DataFrame:
+    """Add duration_minutes; flag scans that end before they start."""
+    duration = (df["ended_at"] - df["started_at"]).dt.total_seconds() / 60
+
+    impossible = duration &lt;= 0
+    print(f"impossible durations: {int(impossible.sum())}")
+
+    df["duration_minutes"] = duration.mask(impossible)
+    return df</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>impossible durations: 8</code>.
+          </div>
+          <p>Three choices here are deliberate. The rows stay in the table, because deleting them hides a scanner or scheduling defect that someone should investigate. The duration becomes <code>NA</code> rather than a negative number, so an average cannot be dragged down by a data error. And the count is printed, so the next person can see the defect without re-running an exploratory query.</p>
+          <div class="callout callout-warn">
+            <strong>Do not confuse "missing" with "fast"</strong>
+            A <code>NaN</code> duration means the scan was never completed, not that it took zero minutes. Any average over <code>duration_minutes</code> skips those rows automatically, which is exactly what you want, and any row count must be computed over non-null durations.
+          </div>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Blank ids become real nulls</h2></div>
+          <p>The export writes an empty string for an unknown scanner or technologist. In pandas, empty text is not a missing value, and it will happily join to nothing while looking present. Normalise it once.</p>
+          <pre data-lang="python"><code>def blank_ids_to_null(df: pd.DataFrame) -> pd.DataFrame:
+    """Turn '' into a real null so joins and counts behave."""
+    df["scanner_id"] = df["scanner_id"].str.strip().replace("", pd.NA)
+    df["technologist_id"] = df["technologist_id"].str.strip().replace("", pd.NA)
+    return df</code></pre>
+          <p>Call it and count what is missing:</p>
+          <pre data-lang="python"><code>    scans = blank_ids_to_null(scans)
+    print(f"missing scanner: {scans['scanner_id'].isna().sum()}")
+    print(f"missing technologist: {scans['technologist_id'].isna().sum()}")</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>missing scanner: 10</code> and <code>missing technologist: 65</code>.
+          </div>
+          <p>These numbers match the SQL view from project 02, which is the point: two different tools, one agreed definition of the data. When a colleague asks "how many technologists are unknown", both projects give 65.</p>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Validate, export and read the finish line</h2></div>
+          <p>Add a validator, then finish <code>main</code> so the whole pipeline runs in one command.</p>
+          <pre data-lang="python"><code>def validate(scans: pd.DataFrame) -> None:
+    """Fail loudly if the clean table breaks its own contract."""
+    assert scans["scan_id"].is_unique, "scan_id must be unique"
+    assert set(scans["status"]) &lt;= {"completed", "cancelled", "no_show"}
+    assert set(scans["body_region"]) &lt;= {
+        "NEURO", "SPINE", "MSK", "BODY", "VASCULAR", "CARDIAC"
+    }
+    assert not (scans["duration_minutes"] &lt;= 0).any(), "negative duration left in"
+
+
+def main() -> None:
+    raw = load_raw(RAW)
+
+    scans = deduplicate(raw)
+    scans = parse_dates(scans)
+    scans = normalise(scans)
+    scans = add_durations(scans)
+    scans = blank_ids_to_null(scans)
+
+    validate(scans)
+    print(scans["status"].value_counts())
+    print(f"rows: {len(scans)}")
+
+    scans.to_csv(CLEAN, index=False)
+    print(f"wrote {CLEAN}")</code></pre>
+          <p>Run the full script:</p>
+          <pre data-lang="bash"><code>python clean_scans.py</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The output ends with <code>completed 1564</code>, <code>cancelled 121</code>, <code>no_show 103</code>, <code>rows: 1788</code> and <code>wrote .../data/clean_scans.csv</code>. The eight impossible durations are null, not negative, and the four decimal places you might have expected are not there because the arithmetic is in whole seconds.
+          </div>
+          <p>To see the validator work, temporarily comment out the <code>deduplicate</code> call and rerun. The assertion fails on <code>scan_id</code>, which is the entire point: the script refuses to write a duplicate table rather than letting a downstream dashboard quietly double-count.</p>
+          <pre data-lang="bash"><code># expected, when you break the pipeline on purpose
+AssertionError: scan_id must be unique</code></pre>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Write the README and commit</h2></div>
+          <pre data-lang="markdown"><code># MRI Ops 03 — Cleaning the scan log with pandas
+
+`clean_scans.py` turns the raw 2025 MRI booking export into
+`data/clean_scans.csv`: typed, deduplicated and documented.
+
+## Defects found and what the script does
+
+| Defect | Count | Action |
+| --- | --- | --- |
+| Duplicate `scan_id` rows | 32 | Keep the first row per id |
+| Mixed date formats in `scheduled_at` | 229 rows | Parse ISO and dd/mm/yyyy with `dayfirst=True` |
+| Region spelling variants | 15 strings for 6 regions | `strip().upper()` |
+| Contrast values `y/Y/yes/n/N/blank` | 40 blanks | Nullable boolean; blanks stay NA |
+| Blank `technologist_id` | 65 | Empty string to null |
+| Blank `scanner_id` | 10 | Empty string to null |
+| Scans ending before they start | 8 | Duration set to NA, rows kept |
+
+## Result
+
+- 1,820 raw rows to 1,788 clean rows (no rows dropped beyond duplicates).
+- Status after cleaning: 1,564 completed, 121 cancelled, 103 no-shows.
+- `duration_minutes` is null for every scan that never finished, so averages
+  over it are not distorted by cancellations or impossible durations.
+
+## How to run
+
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip install pandas
+    python clean_scans.py
+
+## Limitation
+
+The script repairs what it knows about. A new export with a new spelling of a
+body region will fail `validate()` rather than pass silently, which is the
+intended behaviour but still means someone has to update the mapping.</code></pre>
+          <pre data-lang="bash"><code>git add .
+git commit -m "Add a repeatable pandas cleaning script for the MRI scan export"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-03-python-cleaning.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository contains <code>clean_scans.py</code>, <code>data/scans.csv</code>, the generated <code>data/clean_scans.csv</code> and a README whose defect table matches your terminal output.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>A cross-tab.</strong> <code>scans.groupby(["status", "body_region"]).size().unstack(fill_value=0)</code> gives a table a manager can read in five seconds. Save it as <code>data/status_by_region.csv</code>.</li>
+            <li><strong>Monthly volume in pandas.</strong> <code>scans["started_at"].dt.to_period("M").value_counts().sort_index()</code> should reproduce the SQL result from project 02, 130 in January to 143 in December. If it does not, a date is being parsed differently in the two tools.</li>
+            <li><strong>No-shows by scanner.</strong> Group by <code>scanner_id</code> with <code>dropna=False</code> and compute the no-show rate. Decide explicitly what a missing scanner means, and write that decision in the README.</li>
+            <li><strong>A quality report.</strong> Write a small <code>data_quality.md</code> from the counts the script already prints, so the repaired numbers are versioned next to the code that produced them.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Reuse the clean table</strong>
+            Project 04 reads <code>data/clean_scans.csv</code>, and projects 05 and later reach the same result in SQL. Keeping both implementations honest with each other is the real skill.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="sql-joins-windows.html">
+        <span class="pager-label">Previous</span>
+        Project 02 · Joins, CTEs and window functions
+      </a>
+      <a class="pager-next" href="python-dicom-metadata.html">
+        <span class="pager-label">Next</span>
+        Project 04 · Turn DICOM headers into a table
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="python-dicom-metadata.html">Project 04</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

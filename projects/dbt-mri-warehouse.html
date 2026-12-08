@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 06 — Model the warehouse with dbt — MRI Ops Lab</title>
+  <meta name="description" content="Project 06: rebuild the MRI warehouse as a dbt project — sources, staging models, 13 data tests, four marts and generated documentation on dbt-duckdb.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 06
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 06 · dbt</p>
+      <h1>Model the warehouse with dbt</h1>
+      <p>Project 05 worked because you remembered the conventions: staging before marts, one fix per defect, no mart reading a raw table. dbt makes those conventions structural. You declare sources, write models with <code>ref()</code>, add tests that run on every build, and get a lineage graph and documentation for free.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Intermediate</span>
+        <span class="tag">5–6 hours</span>
+        <span class="tag">dbt-duckdb</span>
+        <span class="tag">SQL</span>
+        <span class="tag">Testing</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. Create the project</a></li>
+          <li><a href="#step-2">2. Configure dbt</a></li>
+          <li><a href="#step-3">3. Declare the sources</a></li>
+          <li><a href="#step-4">4. Staging model: scans</a></li>
+          <li><a href="#step-5">5. The other staging models</a></li>
+          <li><a href="#step-6">6. Add data tests</a></li>
+          <li><a href="#step-7">7. The four marts</a></li>
+          <li><a href="#step-8">8. Build, test and docs</a></li>
+          <li><a href="#step-9">9. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="duckdb-elt-pipeline.html">project 05</a> and keep its <code>warehouse.duckdb</code>. dbt models read the <code>raw_*</code> tables you already built there.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> a dbt project with five staging models, four marts, thirteen data tests and generated documentation, all building into the DuckDB warehouse from project 05.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Configure <code>dbt_project.yml</code> and <code>profiles.yml</code> for the DuckDB adapter.</li>
+            <li>Declare raw tables as sources, and reference them so lineage is real rather than implied.</li>
+            <li>Choose view or table materialisation per layer, and explain the trade.</li>
+            <li>Write <code>unique</code>, <code>not_null</code>, <code>accepted_values</code> and <code>relationships</code> tests, then read a failing run.</li>
+            <li>Generate and browse the documentation site, including the lineage graph.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "Which guarantees does the warehouse make about its own data, and which ones does it only monitor?"</p>
+          <div class="callout callout-note">
+            <strong>Versions</strong>
+            This project was written and run against <code>dbt-duckdb</code> 1.11 with dbt 1.12. Generic-test arguments are nested under <code>arguments:</code>, which needs dbt 1.10 or newer. If you are on an older dbt, move <code>values</code>, <code>to</code> and <code>field</code> back to the same level as the test name.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Create the project</h2></div>
+          <pre data-lang="bash"><code>mkdir mri-ops-06-dbt-warehouse
+cd mri-ops-06-dbt-warehouse
+git init
+mkdir models models/staging models/marts
+
+# the warehouse built in project 05, with the raw_* tables in it
+cp ../mri-ops-05-elt-warehouse/warehouse.duckdb .
+
+python -m venv .venv
+source .venv/Scripts/activate      # Windows
+# source .venv/bin/activate         # macOS / Linux
+python -m pip install dbt-duckdb</code></pre>
+          <p>If you no longer have project 05, rebuild the raw tables quickly: the loader in that project takes a few seconds and only needs the six CSVs.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>dbt --version</code> prints a core version and a <code>duckdb</code> plugin. If the plugin is missing, you installed <code>dbt-core</code> alone instead of <code>dbt-duckdb</code>.
+          </div>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Configure dbt for DuckDB</h2></div>
+          <p>Create <code>dbt_project.yml</code>, and keep the profile inside the project so the repository is self-contained:</p>
+          <pre data-lang="yaml"><code>name: 'mri_warehouse'
+version: '1.0.0'
+config-version: 2
+profile: 'mri_warehouse'
+
+model-paths: ["models"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  mri_warehouse:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table</code></pre>
+          <pre data-lang="yaml"><code>mri_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: warehouse.duckdb
+      threads: 4</code></pre>
+          <p>Because the profile lives in the repository rather than <code>~/.dbt/profiles.yml</code>, every command needs <code>--profiles-dir .</code>. That is a small price for a project someone else can clone and run.</p>
+          <pre data-lang="bash"><code>dbt debug --profiles-dir .</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Registered adapter: duckdb=1.11.1</code>, <code>Connection test: [OK connection ok]</code> and <code>All checks passed!</code>.
+          </div>
+          <p>The materialisation config is the interesting part. Staging is a view because it stores the cleaning recipe and costs nothing to rebuild; marts are tables because a dashboard should not re-run the median of 1,564 rows on every page load. State that reasoning in your README, because "views then tables" is a convention you should be able to defend.</p>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>Declare the sources</h2></div>
+          <p>Create <code>models/staging/_sources.yml</code>. The raw tables already exist in <code>warehouse.duckdb</code>; you are describing them, not creating them.</p>
+          <pre data-lang="yaml"><code>version: 2
+
+sources:
+  - name: raw
+    schema: main
+    tables:
+      - name: raw_scans
+      - name: raw_scanners
+      - name: raw_protocols
+      - name: raw_reports
+      - name: raw_equipment_events</code></pre>
+          <div class="callout callout-warn">
+            <strong>The mistake everyone makes first</strong>
+            Leave out <code>schema: main</code> and dbt uses the source <em>name</em> as the schema, so the model compiles to <code>"warehouse"."raw"."raw_scans"</code> and fails with <code>Catalog Error: Table with name "raw.raw_scans" does not exist because schema "raw" does not exist</code>. The fix is the one line above; the lesson is to read the compiled SQL in <code>target/compiled/</code> when a relation looks wrong.
+          </div>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>dbt ls --profiles-dir . --resource-type source</code> lists five sources. Nothing has been built yet.
+          </div>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Staging model: scans</h2></div>
+          <p>Create <code>models/staging/stg_scans.sql</code>. It is the project 05 view with one change: the table comes from <code>source()</code>, so dbt tracks the dependency.</p>
+          <pre data-lang="sql"><code>with source as (
+    select * from {{ source('raw', 'raw_scans') }}
+)
+
+select
+    scan_id,
+    nullif(scanner_id, '') as scanner_id,
+    protocol_id,
+    patient_id,
+    coalesce(
+        try_strptime(scheduled_at, '%Y-%m-%d %H:%M'),
+        try_strptime(scheduled_at, '%d/%m/%Y %H:%M')
+    ) as scheduled_at,
+    try_cast(started_at as timestamp) as started_at,
+    try_cast(ended_at as timestamp) as ended_at,
+    status,
+    upper(trim(body_region)) as body_region,
+    case lower(trim(contrast_used))
+        when 'y' then true
+        when 'yes' then true
+        when 'n' then false
+    end as contrast_used,
+    nullif(trim(technologist_id), '') as technologist_id
+from source
+qualify row_number() over (partition by scan_id order by scan_id) = 1</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>dbt run --profiles-dir . --select stg_scans</code> creates <code>main.stg_scans</code> as a view. <code>SELECT COUNT(*) FROM stg_scans</code> returns 1788.
+          </div>
+          <p>The <code>with source as (...)</code> block is more than style. It gives the dependency a name, so when someone asks "what does this model read", the first ten lines answer the question. Models that reach into three raw tables in one <code>FROM</code> clause are the ones nobody can maintain.</p>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>The other staging models</h2></div>
+          <p>Four short files finish the layer. Each one types a raw table and nothing else.</p>
+          <pre data-lang="sql"><code>-- models/staging/stg_scanners.sql
+select
+    scanner_id,
+    site,
+    manufacturer,
+    model,
+    cast(field_strength_t as double) as field_strength_t,
+    cast(install_date as date) as install_date
+from {{ source('raw', 'raw_scanners') }}</code></pre>
+          <pre data-lang="sql"><code>-- models/staging/stg_protocols.sql
+select
+    protocol_id,
+    protocol_name,
+    body_region,
+    sequence_family,
+    cast(typical_minutes as integer) as typical_minutes,
+    contrast_required = 'y' as contrast_required
+from {{ source('raw', 'raw_protocols') }}</code></pre>
+          <pre data-lang="sql"><code>-- models/staging/stg_reports.sql
+select
+    report_id,
+    scan_id,
+    radiologist_id,
+    try_cast(reported_at as timestamp) as reported_at,
+    finding_category,
+    cast(report_minutes as integer) as report_minutes
+from {{ source('raw', 'raw_reports') }}</code></pre>
+          <pre data-lang="sql"><code>-- models/staging/stg_equipment_events.sql
+select
+    event_id,
+    scanner_id,
+    event_type,
+    try_cast(started_at as timestamp) as started_at,
+    try_cast(ended_at as timestamp) as ended_at,
+    cast(downtime_minutes as integer) as downtime_minutes,
+    notes
+from {{ source('raw', 'raw_equipment_events') }}</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>dbt run --profiles-dir .</code> reports <code>PASS=5</code> and creates five views. <code>dbt ls --profiles-dir . --select staging</code> lists them all.
+          </div>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Add data tests</h2></div>
+          <p>Tests are the part of dbt that changes how you work. Create <code>models/staging/_staging.yml</code>:</p>
+          <pre data-lang="yaml"><code>version: 2
+
+models:
+  - name: stg_scans
+    description: One row per scan, typed and deduplicated.
+    columns:
+      - name: scan_id
+        data_tests:
+          - unique
+          - not_null
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['completed', 'cancelled', 'no_show']
+      - name: protocol_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_protocols')
+                field: protocol_id
+  - name: stg_protocols
+    columns:
+      - name: protocol_id
+        data_tests:
+          - unique
+          - not_null
+  - name: stg_scanners
+    columns:
+      - name: scanner_id
+        data_tests:
+          - unique
+          - not_null</code></pre>
+          <p>Add <code>models/marts/_marts.yml</code> for the mart keys:</p>
+          <pre data-lang="yaml"><code>version: 2
+
+models:
+  - name: mart_daily_site_volume
+    description: Completed scans per site per calendar day.
+    columns:
+      - name: completed_scans
+        data_tests:
+          - not_null
+  - name: mart_protocol_performance
+    description: One row per protocol with volume, median duration and share.
+    columns:
+      - name: protocol_id
+        data_tests:
+          - unique
+          - not_null
+  - name: mart_scanner_utilisation
+    description: One row per scanner with workload and occupied hours.
+    columns:
+      - name: scanner_id
+        data_tests:
+          - unique
+          - not_null</code></pre>
+          <pre data-lang="bash"><code>dbt test --profiles-dir .</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>13</code> data tests, all passing: <code>Done. PASS=13 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=13</code>.
+          </div>
+          <p>Read what each test actually promises. <code>unique</code> and <code>not_null</code> on <code>scan_id</code> say the staging dedupe worked. <code>relationships</code> says every booked protocol exists in the catalogue, which is a referential-integrity guarantee the CSV never had. <code>accepted_values</code> says no new status can appear unnoticed.</p>
+          <p>To see a failure, change one value in the test list — say <code>'cancelled'</code> to <code>'canceled'</code> — and run <code>dbt test --select stg_scans</code>. dbt prints the failing rows, not just a count. That output is the reason teams keep tests next to the models.</p>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>The four marts</h2></div>
+          <p>Copy the four mart queries from project 05, replacing table names with <code>ref()</code>. The first one:</p>
+          <pre data-lang="sql"><code>-- models/marts/mart_daily_site_volume.sql
+with completed as (
+    select
+        scan_id,
+        scanner_id,
+        cast(started_at as date) as scan_date
+    from {{ ref('stg_scans') }}
+    where status = 'completed'
+      and started_at is not null
+)
+
+select
+    c.scan_date,
+    s.site,
+    count(*) as completed_scans
+from completed c
+join {{ ref('stg_scanners') }} s using (scanner_id)
+group by 1, 2</code></pre>
+          <p>Then <code>mart_protocol_performance.sql</code>, <code>mart_report_turnaround.sql</code> and <code>mart_scanner_utilisation.sql</code>:</p>
+          <pre data-lang="sql"><code>-- mart_protocol_performance.sql
+select
+    p.protocol_id,
+    p.protocol_name,
+    p.body_region,
+    p.typical_minutes,
+    count(*) as completed_scans,
+    round(median(date_diff('minute', s.started_at, s.ended_at)), 1) as median_minutes,
+    round(1.0 * count(*) / sum(count(*)) over (), 4) as share_of_volume
+from {{ ref('stg_scans') }} s
+join {{ ref('stg_protocols') }} p using (protocol_id)
+where s.status = 'completed'
+  and s.ended_at > s.started_at
+group by 1, 2, 3, 4</code></pre>
+          <pre data-lang="sql"><code>-- mart_report_turnaround.sql
+select
+    p.body_region,
+    count(*) as reports,
+    round(median(date_diff('minute', s.ended_at, r.reported_at)), 1) as median_turnaround_minutes,
+    round(avg(date_diff('minute', s.ended_at, r.reported_at)), 1) as avg_turnaround_minutes
+from {{ ref('stg_reports') }} r
+join {{ ref('stg_scans') }} s using (scan_id)
+join {{ ref('stg_protocols') }} p using (protocol_id)
+where r.reported_at is not null
+  and s.ended_at > s.started_at
+group by 1</code></pre>
+          <pre data-lang="sql"><code>-- mart_scanner_utilisation.sql
+select
+    s.scanner_id,
+    sc.site,
+    sc.field_strength_t,
+    count(*) as completed_scans,
+    round(avg(date_diff('minute', s.started_at, s.ended_at)), 1) as avg_minutes,
+    round(sum(date_diff('minute', s.started_at, s.ended_at)) / 60.0, 1) as occupied_hours
+from {{ ref('stg_scans') }} s
+join {{ ref('stg_scanners') }} sc using (scanner_id)
+where s.status = 'completed'
+  and s.ended_at > s.started_at
+group by 1, 2, 3</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>dbt run --profiles-dir .</code> builds nine models — five views and four tables — and reports <code>PASS=9</code>. The marts contain 741, 15, 6 and 8 rows respectively, the same numbers as project 05.
+          </div>
+          <p>That last sentence is the real test of this project. Two independent implementations of the same warehouse agree on every count, which is what "reproducible" means. If your marts differ from project 05, a transformation drifted between the two, and the diff is the lesson.</p>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Build, test and read the docs</h2></div>
+          <p><code>dbt build</code> runs models and tests in dependency order, stopping a downstream model when its upstream test fails. It is the single command you put in CI.</p>
+          <pre data-lang="bash"><code>dbt build --profiles-dir .</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Finished running 4 table models, 13 data tests, 5 view models</code> and <code>Done. PASS=22 WARN=0 ERROR=0</code>. Twenty-two nodes: nine models and thirteen tests.
+          </div>
+          <p>Now the documentation, which is generated from the YAML you already wrote:</p>
+          <pre data-lang="bash"><code>dbt docs generate --profiles-dir .
+dbt docs serve --profiles-dir . --port 8080</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>docs generate</code> reports <code>Found 9 models, 13 data tests, 5 sources</code> and writes <code>target/catalog.json</code>. <code>docs serve</code> opens a site on <code>localhost:8080</code> with a lineage graph: five sources feeding five staging views feeding four marts.
+          </div>
+          <p>Open the lineage view and click <code>stg_scans</code>. Everything downstream of it is highlighted, which is the honest answer to "what breaks if I change this model". That graph is the single most useful artefact dbt gives you, and you got it by declaring dependencies rather than drawing them.</p>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Write the README and commit</h2></div>
+          <pre data-lang="markdown"><code># MRI Ops 06 — dbt warehouse
+
+The project 05 warehouse, rebuilt as a dbt project on DuckDB.
+
+## Structure
+
+| Layer | Models | Materialisation |
+| --- | --- | --- |
+| Sources | 5 raw tables from `warehouse.duckdb` | — |
+| Staging | `stg_scans`, `stg_scanners`, `stg_protocols`, `stg_reports`, `stg_equipment_events` | view |
+| Marts | `mart_daily_site_volume`, `mart_protocol_performance`, `mart_report_turnaround`, `mart_scanner_utilisation` | table |
+
+## Guarantees
+
+- `stg_scans.scan_id` is unique and not null: the dedupe worked (1,788 rows).
+- `stg_scans.status` only contains `completed`, `cancelled`, `no_show`.
+- Every `protocol_id` in `stg_scans` exists in `stg_protocols` (relationships test).
+- Mart keys are unique: `protocol_id` in the protocol mart, `scanner_id` in the
+  utilisation mart.
+- 13 data tests, all passing; `dbt build` passes 22 nodes.
+
+## Numbers the warehouse agrees with project 05 on
+
+| Mart | Rows |
+| --- | --- |
+| `mart_daily_site_volume` | 741 |
+| `mart_protocol_performance` | 15 |
+| `mart_report_turnaround` | 6 |
+| `mart_scanner_utilisation` | 8 |
+
+## How to run
+
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip install dbt-duckdb
+    dbt debug --profiles-dir .
+    dbt build --profiles-dir .
+    dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .
+
+## Limitation
+
+Sources are declared, not loaded: dbt reads `raw_*` tables that project 05's
+loader creates. A production project would either add a `dbt seed`/loader step
+ahead of the build or orchestrate the load separately, which is project 07.</code></pre>
+          <pre data-lang="bash"><code>printf '.venv/\n__pycache__/\ntarget/\ndbt_packages/\n*.duckdb\nlogs/\n' &gt; .gitignore
+
+git add .
+git commit -m "Model the MRI warehouse with dbt and 13 data tests"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-06-dbt-warehouse.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository contains <code>dbt_project.yml</code>, <code>profiles.yml</code>, five staging models, four marts, two YAML test files and a README whose numbers match <code>dbt build</code>.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>An incremental model.</strong> Rebuild <code>mart_daily_site_volume</code> with <code>{{ config(materialized='incremental') }}</code> and a <code>{% if is_incremental() %}</code> filter on recent scan dates. Run it twice and explain why the second run inserts nothing.</li>
+            <li><strong>A singular test.</strong> Write <code>tests/assert_no_negative_durations.sql</code> that returns rows only when a duration is impossible, then run <code>dbt test</code>. Singular tests are plain SQL files and often clearer than generic ones.</li>
+            <li><strong>A project-level test budget.</strong> Set severity <code>warn</code> for the unreported-scan check instead of failing the build, and explain in the README why it is monitored rather than enforced.</li>
+            <li><strong>Exposures.</strong> Declare the project 08 dashboard as an <code>exposure</code> in YAML so the lineage graph shows where the marts go after the warehouse.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Where this leads</strong>
+            Project 07 wraps this build in a scheduled pipeline with a data-quality gate, so the tests run even when nobody is watching.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="duckdb-elt-pipeline.html">
+        <span class="pager-label">Previous</span>
+        Project 05 · Build an ELT warehouse in DuckDB
+      </a>
+      <a class="pager-next" href="pipeline-orchestration.html">
+        <span class="pager-label">Next</span>
+        Project 07 · Orchestrate it, idempotently
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="pipeline-orchestration.html">Project 07</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

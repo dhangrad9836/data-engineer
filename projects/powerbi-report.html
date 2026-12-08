@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 09 — Build the operations report in Power BI — MRI Ops Lab</title>
+  <meta name="description" content="Project 09: export the MRI warehouse as a star schema, model it in Power BI Desktop, write DAX measures and build a four-page operations report.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 09
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 09 · Business intelligence</p>
+      <h1>Build the operations report in Power BI</h1>
+      <p>The imaging director does not read SQL files. She opens a report, clicks a site and a month, and asks why the number moved. Power BI is the tool most imaging departments actually report in, so this project rebuilds the same story there: a star schema exported from your warehouse, a clean model, measured DAX, and a four-page report you can hand over.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Intermediate</span>
+        <span class="tag">4–6 hours</span>
+        <span class="tag">Power BI</span>
+        <span class="tag">DAX</span>
+        <span class="tag">DuckDB</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. Install Power BI Desktop</a></li>
+          <li><a href="#step-2">2. Export a star schema</a></li>
+          <li><a href="#step-3">3. Load the seven files</a></li>
+          <li><a href="#step-4">4. Fix the data types</a></li>
+          <li><a href="#step-5">5. Model the star</a></li>
+          <li><a href="#step-6">6. Write the measures</a></li>
+          <li><a href="#step-7">7. Page 1: overview</a></li>
+          <li><a href="#step-8">8. Page 2: protocols</a></li>
+          <li><a href="#step-9">9. Page 3: reporting</a></li>
+          <li><a href="#step-10">10. Page 4: scanners</a></li>
+          <li><a href="#step-11">11. Theme and polish</a></li>
+          <li><a href="#step-12">12. Save, export, publish</a></li>
+          <li><a href="#problems">When it breaks</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="duckdb-elt-pipeline.html">project 05</a> or <a href="pipeline-orchestration.html">project 07</a> so <code>warehouse.duckdb</code> exists with the <code>stg_*</code> views. Power BI Desktop is Windows-only and free.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p>An MRI network has three sites, eight scanners and 1,788 booked scans in 2025. The operations board meets monthly and wants one report that answers four questions without an analyst in the room:</p>
+          <ul>
+            <li><strong>How much work did we do, and how much of it slipped?</strong> Volume per month and site, no-shows, exams still waiting for a report.</li>
+            <li><strong>Which protocols run over their booked slot?</strong> Median scan minutes against the booked time for each protocol.</li>
+            <li><strong>How long do reports take, and which regions wait longest?</strong> Turnaround from scan end to signed report, with the distribution.</li>
+            <li><strong>Are the scanners available, and what is eating the time?</strong> Occupied hours against downtime, by machine and by event type.</li>
+          </ul>
+          <p>What you are building: a <code>.pbix</code> file with one data model — three dimensions, three facts and a date table — about sixteen measures, and four report pages that share the same slicers. Then a PDF and a README, because a report nobody can open is not a deliverable.</p>
+          <div class="callout callout-note">
+            <strong>Why export instead of pointing Power BI at everything</strong>
+            Power BI is a modelling tool, not a cleaning tool. Handing it six raw CSVs means repeating the parsing and deduplication work inside Power Query, where it is invisible to the rest of the team. The export script is the interface between the two worlds: the warehouse stays the source of truth, and Power BI receives a schema it can relate without guesswork.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Install Power BI Desktop</h2></div>
+          <p>Power BI Desktop is a free Windows application. On Windows 10 or 11 the Store build is the least painful route:</p>
+          <pre data-lang="powershell"><code>winget search "Power BI"
+winget install --id Microsoft.PowerBI -e</code></pre>
+          <p>If <code>winget</code> is unavailable or the package id has moved, install from the Store or from <a href="https://powerbi.microsoft.com/desktop/">powerbi.microsoft.com/desktop</a>. The download page also carries the 32-bit build, which you do not want.</p>
+          <div class="callout callout-warn">
+            <strong>It is Windows-only</strong>
+            There is no Power BI Desktop for macOS or Linux. On a Mac the practical options are a Windows virtual machine (Parallels, UTM, or a cloud PC) or building the report in the Power BI service, which has fewer modelling features. Everything else in this project is OS-independent, so the CSV export and the DAX still transfer.
+          </div>
+          <p>You can build a report without signing in. Signing in is only needed to publish, and publishing is the optional last step.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Power BI Desktop opens to the welcome canvas. <em>Help → About</em> shows a version, and the left rail shows Report, Table and Model views.
+          </div>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Export a star schema from the warehouse</h2></div>
+          <p>Add <code>powerbi/export_model.py</code> to the pipeline repository. It reads <code>warehouse.duckdb</code> and writes seven CSVs: a date table, three dimensions and three facts. Every file is produced by a SQL statement you can read, which is the point — the report's inputs are versioned code, not a manual export someone did once.</p>
+          <pre data-lang="bash"><code>mkdir powerbi
+python powerbi/export_model.py</code></pre>
+          <p>The script itself:</p>
+          <pre data-lang="python"><code>"""Export the MRI warehouse as a star schema of CSVs for Power BI."""
+
+from pathlib import Path
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+WAREHOUSE = ROOT / "warehouse.duckdb"
+EXPORTS = ROOT / "powerbi" / "exports"
+
+QUERIES = {
+    "dim_date": """
+        SELECT
+          CAST(generate_series AS DATE) AS date,
+          EXTRACT(year FROM generate_series) AS year,
+          EXTRACT(month FROM generate_series) AS month_number,
+          strftime(generate_series, '%b') AS month_name,
+          date_trunc('month', generate_series) AS month_start,
+          dayname(generate_series) AS weekday,
+          EXTRACT(isodow FROM generate_series) >= 6 AS is_weekend
+        FROM generate_series(DATE '2025-01-01', DATE '2025-12-31', INTERVAL 1 DAY)
+        ORDER BY date
+    """,
+    "dim_scanner": """
+        SELECT scanner_id, site, manufacturer, model,
+               field_strength_t, install_date
+        FROM stg_scanners
+        ORDER BY scanner_id
+    """,
+    "dim_protocol": """
+        SELECT protocol_id, protocol_name, body_region,
+               sequence_family, typical_minutes, contrast_required
+        FROM stg_protocols
+        ORDER BY protocol_id
+    """,
+    "dim_radiologist": """
+        SELECT radiologist_id, subspecialty, CAST(start_date AS DATE) AS start_date
+        FROM raw_radiologists
+        ORDER BY radiologist_id
+    """,
+    "fact_scans": """
+        SELECT
+          s.scan_id, s.scanner_id, s.protocol_id, s.patient_id,
+          CAST(s.started_at AS DATE) AS scan_date,
+          s.scheduled_at, s.started_at, s.ended_at,
+          s.status, s.body_region, s.contrast_used,
+          CASE WHEN s.ended_at > s.started_at
+               THEN ROUND(date_diff('minute', s.started_at, s.ended_at), 1)
+          END AS duration_minutes,
+          CASE WHEN r.scan_id IS NOT NULL THEN TRUE ELSE FALSE END AS has_report
+        FROM stg_scans s
+        LEFT JOIN stg_reports r USING (scan_id)
+        ORDER BY s.scan_id
+    """,
+    "fact_reports": """
+        SELECT
+          r.report_id, r.scan_id, s.scanner_id, s.protocol_id, r.radiologist_id,
+          CAST(s.started_at AS DATE) AS scan_date,
+          CAST(r.reported_at AS DATE) AS report_date,
+          r.reported_at, r.finding_category, r.report_minutes,
+          ROUND(date_diff('minute', s.ended_at, r.reported_at), 1) AS turnaround_minutes
+        FROM stg_reports r
+        JOIN stg_scans s USING (scan_id)
+        WHERE s.ended_at > s.started_at
+        ORDER BY r.report_id
+    """,
+    "fact_equipment_events": """
+        SELECT event_id, scanner_id, CAST(started_at AS DATE) AS event_date,
+               started_at, ended_at, event_type, downtime_minutes, notes
+        FROM stg_equipment_events
+        ORDER BY event_id
+    """,
+}
+
+
+def main() -&gt; None:
+    EXPORTS.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(str(WAREHOUSE))
+    for name, query in QUERIES.items():
+        rows = con.execute(f"SELECT COUNT(*) FROM ({query})").fetchone()[0]
+        path = (EXPORTS / f"{name}.csv").as_posix()
+        con.execute(f"COPY ({query}) TO '{path}' (HEADER, DELIMITER ',')")
+        print(f"{name}.csv: {rows} rows")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          <div class="actions">
+            <a class="btn" href="../powerbi/export_model.py" download>Download export_model.py</a>
+          </div>
+          <p>Three decisions in that script matter more than the SQL:</p>
+          <ul>
+            <li><strong><code>has_report</code> is computed once, here.</strong> The alternative is a DAX measure that reaches across a fact-to-fact relationship, which Power BI dislikes and humans find harder to audit. A boolean column at the grain of the scan makes "unreported" a simple filter.</li>
+            <li><strong><code>duration_minutes</code> is null when the timestamps are impossible.</strong> Eight completed scans end before they start. Keeping them as <code>-3</code> minutes would quietly corrupt every average; nulling them keeps the row, loses the wrong number, and <code>MEDIAN</code> skips it.</li>
+            <li><strong><code>fact_reports</code> carries <code>scanner_id</code> and <code>protocol_id</code>.</strong> That is deliberate denormalisation so the report fact connects straight to the dimensions instead of chaining through <code>fact_scans</code>. Chains create ambiguous filter paths; stars do not.</li>
+          </ul>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Seven files in <code>powerbi/exports/</code>: <code>dim_date.csv</code> 365 rows, <code>dim_scanner.csv</code> 8, <code>dim_protocol.csv</code> 15, <code>dim_radiologist.csv</code> 9, <code>fact_scans.csv</code> 1,788, <code>fact_reports.csv</code> 1,459, <code>fact_equipment_events.csv</code> 53.
+          </div>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>Load the seven files</h2></div>
+          <p>In Power BI Desktop: <em>Home → Get data → Text/CSV</em>, choose <code>dim_date.csv</code>, then click <strong>Transform Data</strong> rather than <strong>Load</strong>. Loading first and fixing later means the model is briefly wrong, and the relationship editor will complain about type mismatches that you then fix twice.</p>
+          <p>In Power Query, set the query name (right-hand <em>Query Settings → Name</em>) to exactly the file name without the extension: <code>dim_date</code>. Names matter because the DAX refers to them and because a reader of the model should recognise the table.</p>
+          <p>Repeat for all seven files. Two habits keep this quick:</p>
+          <ul>
+            <li><strong>Check File Origin is 65001: Unicode (UTF-8).</strong> DuckDB writes UTF-8; the wrong origin turns accented protocol names into mojibake.</li>
+            <li><strong>Do not rename columns.</strong> <code>snake_case</code> in the model looks unusual next to Power BI's default title casing, but it keeps the DAX readable and matches the warehouse, which is what you will be debugging against.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>A folder query instead</strong>
+            <em>Get data → Folder</em> pointed at <code>powerbi/exports/</code> with <em>Combine files</em> loads everything in one step, but the result is one query per file with generated names. For seven files, naming them by hand is faster and clearer.
+          </div>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The Queries pane lists seven queries, each ending in a <em>Changed Type</em> step, and <em>Close &amp; Apply</em> finishes without errors. The Fields pane shows seven tables; <code>fact_scans</code> reports 1,788 rows in Table view.
+          </div>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Fix the data types</h2></div>
+          <p>Power BI guesses types from the first rows, and the guesses are usually right for these files — but "usually" is not a data contract. Set the ones that carry meaning explicitly, in Power Query, before applying:</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type</th><th>Why it matters</th></tr></thead>
+              <tbody>
+                <tr><td><code>dim_date[date]</code>, <code>[month_start]</code></td><td>Date</td><td>Time intelligence (<code>DATEADD</code>) needs a real date column</td></tr>
+                <tr><td><code>dim_scanner[field_strength_t]</code></td><td>Decimal Number</td><td>Numeric sorting and averages</td></tr>
+                <tr><td><code>dim_protocol[typical_minutes]</code></td><td>Whole Number</td><td>Booked minutes are integers</td></tr>
+                <tr><td><code>fact_scans[scan_date]</code></td><td>Date</td><td>Relationship key to <code>dim_date</code></td></tr>
+                <tr><td><code>fact_scans[scheduled_at]</code>, <code>[started_at]</code>, <code>[ended_at]</code></td><td>Date/Time</td><td>Duration maths and drill-through</td></tr>
+                <tr><td><code>fact_scans[duration_minutes]</code></td><td>Decimal Number</td><td>Medians and sums; nulls must stay null</td></tr>
+                <tr><td><code>fact_scans[has_report]</code>, <code>[contrast_used]</code></td><td>True/False</td><td><code>FALSE()</code> comparisons only work on logical columns</td></tr>
+                <tr><td><code>fact_reports[report_date]</code></td><td>Date</td><td>Relationship key to <code>dim_date</code></td></tr>
+                <tr><td><code>fact_reports[reported_at]</code></td><td>Date/Time</td><td>Turnaround drill-through</td></tr>
+                <tr><td><code>fact_reports[turnaround_minutes]</code></td><td>Decimal Number</td><td>Medians in minutes</td></tr>
+                <tr><td><code>fact_equipment_events[event_date]</code></td><td>Date</td><td>Relationship key to <code>dim_date</code></td></tr>
+                <tr><td><code>fact_equipment_events[downtime_minutes]</code></td><td>Whole Number</td><td>Summed on page 4</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>If a date column arrives as text — usually because a machine has a different locale — use <em>Transform → Data Type → Using Locale</em> and pick English (United Kingdom). The export writes ISO dates, which are unambiguous, but the habit protects you when someone hands you a real export with <code>03/04/2025</code> in it.</p>
+          <div class="callout callout-warn">
+            <strong>Nulls are not zeros</strong>
+            Do not use <em>Replace Values</em> to turn empty durations into 0. A cancelled scan with a 0-minute duration would drag the median down and make the utilisation page lie. Leave them blank; <code>SUM</code> and <code>MEDIAN</code> both ignore blanks.
+          </div>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            In Data view, <code>fact_scans</code> shows <code>has_report</code> as True/False, <code>duration_minutes</code> as a number with blanks, and the column header icons show a calendar for dates, a clock for date/time and 123 for whole numbers.
+          </div>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>Model the star</h2></div>
+          <p>Switch to <strong>Model view</strong>. Drag <code>scanner_id</code> from <code>fact_scans</code> onto <code>scanner_id</code> in <code>dim_scanner</code>. Power BI creates a many-to-one, single-direction relationship. Do the same for the other eight:</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>From (many)</th><th>To (one)</th><th>What it enables</th></tr></thead>
+              <tbody>
+                <tr><td><code>fact_scans[scanner_id]</code></td><td><code>dim_scanner[scanner_id]</code></td><td>Volume and hours by site and magnet</td></tr>
+                <tr><td><code>fact_scans[protocol_id]</code></td><td><code>dim_protocol[protocol_id]</code></td><td>Protocol names, booked minutes, body region</td></tr>
+                <tr><td><code>fact_scans[scan_date]</code></td><td><code>dim_date[date]</code></td><td>Monthly and weekday slicing of bookings</td></tr>
+                <tr><td><code>fact_reports[scanner_id]</code></td><td><code>dim_scanner[scanner_id]</code></td><td>Turnaround by site</td></tr>
+                <tr><td><code>fact_reports[protocol_id]</code></td><td><code>dim_protocol[protocol_id]</code></td><td>Turnaround by region and protocol</td></tr>
+                <tr><td><code>fact_reports[report_date]</code></td><td><code>dim_date[date]</code></td><td>Reports signed per month</td></tr>
+                <tr><td><code>fact_reports[radiologist_id]</code></td><td><code>dim_radiologist[radiologist_id]</code></td><td>Workload by subspecialty</td></tr>
+                <tr><td><code>fact_equipment_events[scanner_id]</code></td><td><code>dim_scanner[scanner_id]</code></td><td>Downtime by machine and site</td></tr>
+                <tr><td><code>fact_equipment_events[event_date]</code></td><td><code>dim_date[date]</code></td><td>Downtime trending</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Then right-click <code>dim_date</code> in the Fields pane and choose <strong>Mark as date table</strong>, selecting the <code>date</code> column. This is not cosmetic: <code>DATEADD</code> and the built-in time intelligence only behave on a marked table, and the failure mode is a silent blank rather than an error.</p>
+          <p>Two tidy-ups worth doing now: hide every key column that a report author should never drop on a visual (<code>scanner_id</code>, <code>protocol_id</code>, <code>scan_id</code>, <code>patient_id</code>, <code>report_id</code>, <code>radiologist_id</code>, <code>event_id</code>) — right-click the column, <em>Hide in report view</em> — and sort <code>dim_date[month_name]</code> by <code>month_number</code> (<em>Column tools → Sort by column</em>), or April will file itself before January.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Model view shows <code>dim_date</code> in the middle with lines out to all three facts, and <code>Manage relationships</code> lists nine. Selecting a month in <code>dim_date</code> filters the <code>fact_scans</code> rows in Data view. A quick test: <code>fact_scans</code> filtered to December shows 143 completed rows out of 147 bookings.
+          </div>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Write the measures</h2></div>
+          <p>A calculated column is computed per row and stored; a measure is computed per visual, in the filter context the visual establishes. Every number on this report is a measure, because the question "completed scans at Northgate in December" has no row to live on.</p>
+          <p>Create each one with <em>Modeling → New measure</em>, then paste the expression and press Enter. The measure lands in the table you had selected; pick <code>fact_scans</code> and keep the related ones together.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Measure</th><th>DAX</th></tr></thead>
+              <tbody>
+                <tr><td><code>Bookings</code></td><td><code>COUNTROWS ( fact_scans )</code></td></tr>
+                <tr><td><code>Completed Scans</code></td><td><code>CALCULATE ( COUNTROWS ( fact_scans ), fact_scans[status] = "completed" )</code></td></tr>
+                <tr><td><code>No-show Rate</code></td><td><code>DIVIDE ( CALCULATE ( COUNTROWS ( fact_scans ), fact_scans[status] = "no_show" ), [Bookings] )</code></td></tr>
+                <tr><td><code>Reports</code></td><td><code>COUNTROWS ( fact_reports )</code></td></tr>
+                <tr><td><code>Unreported Scans</code></td><td><code>CALCULATE ( COUNTROWS ( fact_scans ), fact_scans[status] = "completed", fact_scans[has_report] = FALSE () )</code></td></tr>
+                <tr><td><code>Unreported Rate</code></td><td><code>DIVIDE ( [Unreported Scans], [Completed Scans] )</code></td></tr>
+                <tr><td><code>Median Scan Minutes</code></td><td><code>MEDIAN ( fact_scans[duration_minutes] )</code></td></tr>
+                <tr><td><code>Booked Minutes</code></td><td><code>AVERAGE ( dim_protocol[typical_minutes] )</code></td></tr>
+                <tr><td><code>Median Overrun</code></td><td><code>[Median Scan Minutes] - [Booked Minutes]</code></td></tr>
+                <tr><td><code>Scanner Hours</code></td><td><code>DIVIDE ( SUM ( fact_scans[duration_minutes] ), 60 )</code></td></tr>
+                <tr><td><code>Scanner Hours (assigned)</code></td><td><code>CALCULATE ( [Scanner Hours], NOT ISBLANK ( fact_scans[scanner_id] ) )</code></td></tr>
+                <tr><td><code>Median Turnaround Minutes</code></td><td><code>MEDIAN ( fact_reports[turnaround_minutes] )</code></td></tr>
+                <tr><td><code>Median Turnaround Hours</code></td><td><code>DIVIDE ( [Median Turnaround Minutes], 60 )</code></td></tr>
+                <tr><td><code>Completed Scans PM</code></td><td><code>CALCULATE ( [Completed Scans], DATEADD ( dim_date[date], -1, MONTH ) )</code></td></tr>
+                <tr><td><code>MoM Change</code></td><td><code>[Completed Scans] - [Completed Scans PM]</code></td></tr>
+                <tr><td><code>Downtime Minutes</code></td><td><code>SUM ( fact_equipment_events[downtime_minutes] )</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Format the rates as percentage with one decimal, the medians as decimal with one, <code>Scanner Hours</code> as decimal with one, and leave the counts as whole numbers. Then put four single-measure cards on a scratch page to prove them at the total level:</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Completed Scans</code> 1,564 · <code>Bookings</code> 1,788 · <code>No-show Rate</code> 5.8% · <code>Unreported Scans</code> 105 (6.7%) · <code>Median Scan Minutes</code> 38.0 · <code>Median Turnaround Hours</code> 2.3 · <code>Scanner Hours</code> 1,035.4.
+          </div>
+          <p>Three details that are the whole lesson of this step:</p>
+          <ul>
+            <li><strong><code>DIVIDE</code> instead of <code>/</code>.</strong> It returns blank for a zero denominator instead of an error, which matters the moment a slicer selects a month with no no-shows.</li>
+            <li><strong><code>MEDIAN</code> instead of <code>AVERAGE</code>.</strong> Mean turnaround is 196–241 minutes by region; the median is 138–159. A handful of reports sit far in the tail, and the median is the number that describes a normal day.</li>
+            <li><strong><code>CALCULATE</code> is the filter context.</strong> The second and third arguments are filters applied only to that expression, not stored anywhere. This is why the same measure works at total level, per site and per month without a single <code>IF</code>.</li>
+          </ul>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Page 1: the overview</h2></div>
+          <p>Rename the page to <strong>Overview</strong> (double-click the tab). Build the reading order top-left to bottom-right: the headline numbers, then the trend, then the breakdown.</p>
+          <ol>
+            <li><strong>Title.</strong> <em>Insert → Text box</em>: "MRI operations — 2025". A second, smaller box underneath: "Synthetic data, three sites, eight scanners".</li>
+            <li><strong>Four cards.</strong> Click an empty area, then the Card visual in the Visualizations pane, and drag a measure in: <code>Completed Scans</code>, <code>Unreported Scans</code>, <code>No-show Rate</code>, <code>Median Scan Minutes</code>.</li>
+            <li><strong>Monthly trend.</strong> Line chart, X axis <code>dim_date[month_start]</code>, Y axis <code>Completed Scans</code>. Delete the drill-down fields Power BI adds automatically.</li>
+            <li><strong>Volume by site.</strong> Clustered bar chart, Y axis <code>dim_scanner[site]</code>, X axis <code>Completed Scans</code>, sorted descending.</li>
+            <li><strong>Two slicers.</strong> <code>dim_date[month_name]</code> as a dropdown, and <code>dim_scanner[site]</code> as a list. Format the slicer headers to say "Month" and "Site".</li>
+          </ol>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The line runs 130 in January, dips to 120 in November and ends at 143 in December. The site bar reads Northgate 763, Riverside 399, Eastbrook 392, plus a blank bar of 10. The four cards read 1,564 / 105 / 5.8% / 38.0.
+          </div>
+          <div class="callout callout-note">
+            <strong>Keep the blank bar</strong>
+            Ten completed scans have no scanner id. Power BI shows them as a blank category; deleting the blank would silently drop them and make the site bars fail to add up to the card. Leave it visible and mention it in the README — a report that hides its own data-quality problem is worse than one that shows it.
+          </div>
+          <p>Test the interactions before moving on: choose <strong>December</strong> in the month slicer and the cards should read 143 completed and a median of 39.0. Clear the slicer. If a visual does not respond, its table is missing a relationship back to <code>dim_date</code> or <code>dim_scanner</code>.</p>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Page 2: protocol performance</h2></div>
+          <p>New page, named <strong>Protocols</strong>. This is the page a service manager uses to argue about slot lengths, so it needs volume and overrun side by side.</p>
+          <ol>
+            <li><strong>Top eight bar chart.</strong> <code>dim_protocol[protocol_name]</code> on the Y axis, <code>Completed Scans</code> on the X axis. In the Filters pane, set the visual filter to <em>Top N</em> = 8 by <code>Completed Scans</code>.</li>
+            <li><strong>Matrix.</strong> Rows <code>dim_protocol[protocol_name]</code>; values <code>Completed Scans</code>, <code>Median Scan Minutes</code>, <code>Booked Minutes</code>, <code>Median Overrun</code>. Sort by <code>Completed Scans</code> descending.</li>
+            <li><strong>Conditional formatting.</strong> On <code>Median Overrun</code>, use <em>Cell elements → Font colour → Rules</em>: red above 5, amber 2 to 5, green below 2. Overrun is the number the argument is about.</li>
+            <li><strong>A scatter for the brave.</strong> X <code>Booked Minutes</code>, Y <code>Median Scan Minutes</code>, details <code>protocol_name</code>, size <code>Completed Scans</code>. Points above the diagonal are protocols that overrun their slot.</li>
+          </ol>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The top three rows read PRT-01 321 / 37.0 / 35 / +2.0, PRT-05 229 / 32.0 / 30 / +2.0 and PRT-02 188 / 47.0 / 45 / +2.0. Every protocol overruns its booked slot, by between 1.0 minute (PRT-13, PRT-11, PRT-12, PRT-09) and 3.0 minutes (PRT-04, PRT-14, PRT-15). That is a scheduling finding, not a clinical one, and it is the kind of sentence a report can support but a corridor conversation cannot.
+          </div>
+          <div class="callout callout-warn">
+            <strong>Why your 321 disagrees with project 05's 320</strong>
+            The mart in project 05 filters <code>ended_at &gt; started_at</code>, so it drops the eight completed scans with impossible durations — one PRT-01, two PRT-02, and one each of PRT-04, PRT-06, PRT-10, PRT-12 and PRT-15. Power BI counts all 1,564 completed bookings and reports 321 and 188. Both numbers are right for different questions: "how many completed scans" versus "how many completed scans with a usable duration". If you want exact parity with the mart, add <code>NOT ISBLANK ( fact_scans[duration_minutes] )</code> to <code>Completed Scans</code> — but then your headline card drops to 1,556 and no longer matches project 08. Pick one definition, write it in the README, and keep it for the whole report.
+          </div>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Page 3: reporting</h2></div>
+          <p>New page, named <strong>Reporting</strong>. This page exists because 105 completed scans have no report, and because turnaround varies enough by body region to be worth a conversation.</p>
+          <ol>
+            <li><strong>Turnaround by region.</strong> Clustered bar: Y <code>dim_protocol[body_region]</code>, X <code>Median Turnaround Minutes</code>, sorted descending. Six bars.</li>
+            <li><strong>Findings mix.</strong> Donut chart: legend <code>fact_reports[finding_category]</code>, values <code>Reports</code>.</li>
+            <li><strong>Backlog cards.</strong> <code>Unreported Scans</code> and <code>Unreported Rate</code>, side by side, with a subtitle text box: "completed exams with no report row".</li>
+            <li><strong>Detail table.</strong> Region, <code>Reports</code>, <code>Median Turnaround Minutes</code>, <code>Median Turnaround Hours</code>.</li>
+            <li><strong>Month slicer.</strong> Add <code>dim_date[month_name]</code> and then <em>View → Sync slicers</em>, ticking pages 1 to 4 — the same slicer will drive every page, which is what a reader expects and what stops the pages contradicting each other.</li>
+          </ol>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Turnaround by region: Neuro 138 min (547 reports), Spine 138 (389), MSK 144 (228), Body 144 (213), Cardiac 150 (28), Vascular 159 (54). Findings: normal 892, incidental 317, follow_up 171, urgent 79. The backlog cards read 105 and 6.7%.
+          </div>
+          <p>Say the caveat out loud on the page: turnaround here is measured from scan end to report signed, so it includes queueing, not just reading time. A report that quotes 2.3 hours without that definition invites the wrong conclusion. Put it in a footnote text box, small and grey.</p>
+        </section>
+
+        <section class="step" id="step-10">
+          <div class="step-head"><span class="step-num">10</span><h2>Page 4: scanners and downtime</h2></div>
+          <p>New page, named <strong>Scanners</strong>. Utilisation against downtime is the maintenance conversation.</p>
+          <ol>
+            <li><strong>Hours per scanner.</strong> Bar chart: <code>dim_scanner[scanner_id]</code> on the Y axis, <code>Scanner Hours</code> on the X axis, sorted descending. Eight bars plus the blank.</li>
+            <li><strong>Downtime per scanner.</strong> Bar: <code>dim_scanner[scanner_id]</code> and <code>Downtime Minutes</code>. Use a different colour from the hours chart so the pair cannot be misread.</li>
+            <li><strong>Downtime by type.</strong> Stacked column: X <code>fact_equipment_events[event_type]</code>, Y <code>Downtime Minutes</code>.</li>
+            <li><strong>Cards.</strong> <code>Scanner Hours</code>, <code>Downtime Minutes</code>, and a text box naming the busiest machine.</li>
+          </ol>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Hours run 134.7 (SCN-07) down to 122.4 (SCN-08), plus 6.7 hours on the blank scanner. Downtime totals 7,767 minutes: SCN-07 1,380, SCN-01 1,307, SCN-02 1,260, then 864, 850, 752, 713, 641. By type: planned maintenance 3,832, unscheduled 3,330, software updates 375, calibration 230.
+          </div>
+          <div class="callout callout-note">
+            <strong>1,035.4 or 1,028.7?</strong>
+            <code>Scanner Hours</code> sums every completed scan with a valid duration, including the 10 with no scanner: 1,035.4. <code>Scanner Hours (assigned)</code> excludes them: 1,028.7, which is the number project 05's <code>mart_scanner_utilisation</code> reports, because that mart inner-joins <code>stg_scanners</code>. Use the assigned measure when the chart is per machine and the total must equal the sum of its bars; use the unassigned one when the claim is "how much scanning happened". Label whichever you choose.
+          </div>
+        </section>
+
+        <section class="step" id="step-11">
+          <div class="step-head"><span class="step-num">11</span><h2>Theme and polish</h2></div>
+          <p>Power BI's default grey is fine for a draft and wrong for a handover. This site's palette is a dark clinical teal; the matching theme file is in <code>powerbi/theme.json</code>.</p>
+          <p><em>View → Themes → Browse for themes</em>, choose the file, and every visual picks up the palette, the dark background and the text classes. Download it here:</p>
+          <div class="actions">
+            <a class="btn" href="../powerbi/theme.json" download>Download theme.json</a>
+          </div>
+          <p>Three finishing touches that separate a report from a screenshot:</p>
+          <ul>
+            <li><strong>Canvas background.</strong> Click empty canvas space, then <em>Format page → Canvas background</em> and set <code>#070c0f</code>. The theme darkens visuals; the canvas needs its own colour or the page reads as grey boxes on grey.</li>
+            <li><strong>Alt text on every visual.</strong> <em>Format visual → General → Alt text</em>. One sentence: "Bar chart of completed scans by site; Northgate highest at 763." It costs ten seconds and it is the difference between an accessible report and an inaccessible one.</li>
+            <li><strong>A page title that states the finding.</strong> "Volume is flat; the backlog is not" beats "Overview". Titles are the only text some readers will read.</li>
+          </ul>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            All four pages use the teal palette, the month and site slicers change every page at once, and each visual has alt text. Press <em>Ctrl</em> and click a slicer value to multi-select; the report should still reconcile with the cards.
+          </div>
+        </section>
+
+        <section class="step" id="step-12">
+          <div class="step-head"><span class="step-num">12</span><h2>Save, export and publish</h2></div>
+          <p><em>File → Save as</em>, and keep the <code>.pbix</code> inside the project next to <code>powerbi/exports/</code>:</p>
+          <pre data-lang="text"><code>mri-ops-09-powerbi/
+  powerbi/
+    export_model.py
+    theme.json
+    exports/          seven CSVs, rebuilt by the script
+    mri-ops-report.pbix
+    mri-ops-report.pdf
+  README.md</code></pre>
+          <p>Then <em>File → Export → Export to PDF</em>. The PDF is your public artifact: it opens in any browser, it renders on GitHub, and it needs no account or licence. One page per report page, four pages total.</p>
+          <p>Publishing to the Power BI service is optional and has a catch worth knowing before you promise a link:</p>
+          <ul>
+            <li><strong>Publishing needs a work or school account.</strong> <em>Home → Publish</em> sends the report to a workspace. A personal <code>outlook.com</code> address usually cannot sign up; a Microsoft 365 account can, and sharing with colleagues needs a Pro or Fabric licence.</li>
+            <li><strong>Scheduled refresh</strong> works when the CSVs live in OneDrive or SharePoint; a local folder needs a gateway, which is exactly the kind of infrastructure this project does not require.</li>
+            <li><strong>Publish to web</strong> makes the report public to anyone with the link. Fine for this synthetic dataset, unacceptable for anything with a patient in it. Never do it with real data.</li>
+          </ul>
+          <p>Write the README. It is the same four questions as every other project, plus the two definitions this report depends on:</p>
+          <pre data-lang="markdown"><code># MRI Ops 09 — Power BI operations report
+
+Four pages over a star schema exported from the DuckDB warehouse.
+
+## The question
+Can the operations board answer volume, protocol overrun, reporting
+turnaround and scanner downtime without asking an analyst?
+
+## The approach
+- `powerbi/export_model.py` writes dim_date, three dimensions and three
+  facts from `warehouse.duckdb`; the CSVs are generated, never hand-edited.
+- The model has nine relationships, `dim_date` marked as a date table.
+- Sixteen measures in DAX; medians rather than means for duration,
+  turnaround and overrun.
+
+## Definitions
+- Completed scans: status = completed after deduplication (1,564).
+- Unreported: completed with no row in fact_reports (105, 6.7%).
+- Turnaround: scan end to report signed, in minutes (median 138).
+- Scanner hours: sum of valid durations / 60 (1,035.4 all, 1,028.7 assigned).
+
+## What I found
+- Volume is flat (120–143 a month) while the unreported backlog is 105.
+- Every protocol overruns its booked slot by about two minutes.
+- Median turnaround is 138 minutes for Neuro and Spine, 159 for Vascular.
+- Planned maintenance (3,832 min) costs more scanner time than
+  unscheduled failures (3,330 min).
+
+## Limitation
+Synthetic data, one year, no clinical outcomes. Turnaround includes
+queueing time, so it is an operations metric, not a reading-speed metric.
+
+## Files
+- `mri-ops-report.pbix` — the report
+- `mri-ops-report.pdf` — four-page export for readers without Power BI</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>mri-ops-report.pdf</code> opens with four pages in the right order, every page shows the slicers, and the README's numbers match the cards. Commit the <code>.pbix</code>, the script, the theme, the PDF and the README — but not the exports folder if you would rather rebuild it; if you do commit it, note in the README that the CSVs are generated.
+          </div>
+        </section>
+
+        <section class="step" id="problems">
+          <div class="step-head"><span class="step-num">?</span><h2>When it breaks</h2></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
+              <tbody>
+                <tr><td>A card is blank but the table has rows</td><td>Missing relationship, or the measure is filtered to nothing</td><td>Model view: check the line exists and the direction is single</td></tr>
+                <tr><td>"Cannot convert value 'true' to type True/False"</td><td><code>has_report</code> imported as text</td><td>Power Query: set the column type to True/False</td></tr>
+                <tr><td><code>DATEADD</code> returns blank</td><td><code>dim_date</code> is not marked as a date table</td><td>Right-click the table → Mark as date table</td></tr>
+                <tr><td>Numbers do not match project 05</td><td>The mart filters invalid durations and inner-joins scanners</td><td>Read the two parity callouts; choose and document one definition</td></tr>
+                <tr><td>April sorts before January</td><td><code>month_name</code> is sorted alphabetically</td><td>Sort <code>month_name</code> by <code>month_number</code></td></tr>
+                <tr><td>The slicer filters one page only</td><td>Sync slicers is off</td><td>View → Sync slicers → tick every page</td></tr>
+                <tr><td>"Ambiguous relationship detected"</td><td>Two active paths from a dimension to a fact</td><td>Remove one, or make it inactive and use <code>USERELATIONSHIP</code></td></tr>
+                <tr><td>Refresh fails after moving the folder</td><td>The CSV path is absolute</td><td>Keep <code>exports/</code> beside the <code>.pbix</code>, or use a parameter</td></tr>
+                <tr><td>Dates import as text</td><td>Locale mismatch</td><td>Data Type → Using Locale → English (United Kingdom)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout callout-note">
+            <strong>The one debugging habit worth keeping</strong>
+            When a number looks wrong, put the measure on a table visual with every dimension removed. If the total is right, the problem is a relationship or a slicer; if the total is wrong, the problem is the DAX. That single test replaces most of the guesswork.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>Row-level security by site.</strong> <em>Modeling → Manage roles</em>, a role per site with <code>[site] = "Northgate"</code> on <code>dim_scanner</code>, then <em>View as role</em> to test. The report then ships to three site managers without three copies.</li>
+            <li><strong>Drill-through from protocol to scans.</strong> Add a hidden detail page with a table of <code>scan_id</code>, <code>started_at</code>, <code>duration_minutes</code> and a drill-through field on <code>dim_protocol[protocol_name]</code>. "Show me the 321 brain scans" becomes one right-click.</li>
+            <li><strong>Bookmarks for two definitions.</strong> One bookmark for "all completed" and one for "completed with valid duration", with a clear label. This is how you show you understand the 1,564 versus 1,556 question instead of hiding it.</li>
+            <li><strong>Compare field strengths.</strong> <code>dim_scanner[field_strength_t]</code> against <code>Median Scan Minutes</code>: 38.0 at 1.5T and 39.0 at 3T, 773 and 781 scans. A useful negative result — the stronger magnet is not faster here — with the caveat that protocol mix confounds it.</li>
+            <li><strong>Connect live instead of by export.</strong> The DuckDB ODBC driver lets Power BI query the warehouse directly, which removes the CSV step and adds a driver to install on every machine that refreshes the report. Try it, then write down why you did or did not keep it.</li>
+            <li><strong>Add a fifth page for radiologists.</strong> <code>dim_radiologist[subspecialty]</code> against <code>Reports</code> and <code>Median Turnaround Minutes</code>. Nine radiologists is small enough to read by name, which makes it a good page to discuss workload balance.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Why this project belongs in the portfolio</strong>
+            A data engineer who can also open the BI tool and build the report is the person who stops the "it works in the warehouse but nobody uses it" problem. Keep the <code>.pbix</code>, the PDF and the export script together: the script proves the model is reproducible, and the PDF proves the report exists.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="portfolio-dashboard.html">
+        <span class="pager-label">Previous</span>
+        Project 08 · Publish the dashboard and case study
+      </a>
+      <a class="pager-next" href="../index.html#path">
+        <span class="pager-label">Back to</span>
+        All nine projects
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path">All projects</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

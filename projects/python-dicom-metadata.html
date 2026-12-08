@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 04 — Turn DICOM headers into a table — MRI Ops Lab</title>
+  <meta name="description" content="Project 04: read real DICOM metadata with pydicom, build a small synthetic MRI archive, extract the headers into a tidy CSV and reconcile it against the booking data.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 04
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 04 · Python</p>
+      <h1>Turn DICOM headers into a table</h1>
+      <p>Every MRI exam leaves two trails: the booking row and the image files. The booking says what was ordered; the DICOM header says what was actually acquired. In this project you read real headers, generate a small archive of your own, extract the metadata into a tidy table and reconcile it against the scans you cleaned in project 03.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Intermediate</span>
+        <span class="tag">2–3 hours</span>
+        <span class="tag">pydicom</span>
+        <span class="tag">pandas</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. Install pydicom</a></li>
+          <li><a href="#step-2">2. Read a real DICOM file</a></li>
+          <li><a href="#step-3">3. Build a small archive</a></li>
+          <li><a href="#step-4">4. Extract the headers</a></li>
+          <li><a href="#step-5">5. Join to the bookings</a></li>
+          <li><a href="#step-6">6. Quality checks</a></li>
+          <li><a href="#step-7">7. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="python-clean-mri-log.html">project 03</a>: this project joins to <code>data/clean_scans.csv</code>. You also need <code>pandas</code> and <code>pydicom</code> in the virtual environment.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> two scripts. One generates 36 synthetic MRI DICOM files from the booking export, with a few realistic defects. The other walks the folder, reads the headers and writes <code>data/dicom_metadata.csv</code>, which you then join to the cleaned scan table.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Read DICOM metadata with <code>pydicom.dcmread</code> and query tags safely, without assuming they exist.</li>
+            <li>Write valid DICOM files with the right file meta information, so a viewer would accept them.</li>
+            <li>Turn a folder of files into one row per series with a stable join key.</li>
+            <li>Reconcile a second data source against your booking data, and report the disagreements instead of hiding them.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "Do the images agree with the bookings, and which acquisition metadata is missing from the archive?"</p>
+          <div class="callout callout-warn">
+            <strong>This is synthetic, and it matters</strong>
+            Real DICOM files contain patient identifiers. Never publish real studies. The archive you generate here uses pseudonymous ids from the practice dataset, which is why it is safe to commit to a public repository.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Create the project and install pydicom</h2></div>
+          <pre data-lang="bash"><code>mkdir mri-ops-04-dicom-metadata
+cd mri-ops-04-dicom-metadata
+git init
+mkdir data
+
+# copy scans.csv, scanners.csv, protocols.csv and clean_scans.csv into data/
+python -m venv .venv
+source .venv/Scripts/activate      # Windows
+# source .venv/bin/activate         # macOS / Linux
+python -m pip install pydicom pandas</code></pre>
+          <p>pydicom ships a set of test files, which is enough to see a real header before you generate anything. That is the next step.</p>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Read a real DICOM file</h2></div>
+          <p>Create <code>inspect_sample.py</code> and run it. The file comes from pydicom's bundled test data, so this works offline after the install.</p>
+          <pre data-lang="python"><code>"""Read one real DICOM file and print the attributes we care about."""
+import pydicom
+from pydicom.data import get_testdata_file
+
+path = get_testdata_file("MR_small.dcm")
+print(path)
+
+ds = pydicom.dcmread(path)
+print(ds)
+
+for keyword in (
+    "Modality",
+    "Manufacturer",
+    "ManufacturerModelName",
+    "MagneticFieldStrength",
+    "SeriesDescription",
+    "AccessionNumber",
+    "PatientID",
+    "SliceThickness",
+    "PixelSpacing",
+    "StudyDate",
+):
+    print(f"{keyword}: {getattr(ds, keyword, '&lt;missing&gt;')!r}")</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Modality: 'MR'</code>, <code>Manufacturer: 'TOSHIBA_MEC'</code>, <code>ManufacturerModelName: 'MRT50H1'</code>, <code>SliceThickness: '0.8000'</code>, <code>PixelSpacing: [0.3125, 0.3125]</code> and <code>StudyDate: '20040826'</code>. <code>MagneticFieldStrength</code> and <code>SeriesDescription</code> come back <code>'&lt;missing&gt;'</code>, and <code>print(ds)</code> shows 73 top-level attributes in total.
+          </div>
+          <p>Two lessons, and the second one is the important one:</p>
+          <ul>
+            <li>DICOM is text key/value data bolted to pixel data. <code>dcmread</code> gives you a <code>Dataset</code> whose attributes are the standard keywords.</li>
+            <li>Most tags are optional. A small sample can be missing exactly the fields your analysis needs, so read them with <code>getattr(ds, keyword, default)</code> or <code>ds.get(keyword)</code> and decide what a missing value means. Code that assumes <code>ds.MagneticFieldStrength</code> exists crashes on the first file without it.</li>
+          </ul>
+          <p>If <code>get_testdata_file</code> cannot find the sample, download it directly from the pydicom repository (this URL exists on the <code>main</code> branch) and read the downloaded path instead:</p>
+          <pre data-lang="bash"><code>curl -L -o data/MR_small.dcm \
+  https://github.com/pydicom/pydicom/raw/main/src/pydicom/data/test_files/MR_small.dcm</code></pre>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>Build a small archive from the bookings</h2></div>
+          <p>You need more than one file to practise on, and downloading a real archive is not an option for a public repository. Generate one: 36 completed scans, three per protocol, with tags that match the scanner and protocol rows.</p>
+          <p>Create <code>make_dicom_archive.py</code>:</p>
+          <pre data-lang="python"><code>"""Create a small synthetic MRI DICOM archive from the operations dataset."""
+import csv
+from pathlib import Path
+
+import pydicom
+from pydicom.dataset import Dataset, FileMetaDataset
+from pydicom.uid import ExplicitVRLittleEndian, generate_uid
+
+ROOT = Path(__file__).resolve().parent
+ARCHIVE = ROOT / "dicom_archive"
+MR_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.4"
+
+SERIES = {
+    "PRT-01": ("T1 FLAIR axial", 3.0),
+    "PRT-02": ("T1 post-contrast axial", 4.0),
+    "PRT-03": ("3D FLAIR coronal", 1.0),
+    "PRT-04": ("T2 sagittal cervical", 3.0),
+    "PRT-05": ("T2 sagittal lumbar", 3.0),
+    "PRT-06": ("T2 STIR whole spine", 4.0),
+    "PRT-07": ("PD fat-sat sagittal", 3.0),
+    "PRT-08": ("PD arthrogram axial", 3.0),
+    "PRT-09": ("T1 dynamic post-contrast", 4.0),
+    "PRT-10": ("T2 heavy 3D MRCP", 2.0),
+    "PRT-11": ("T2 axial pelvis", 4.0),
+    "PRT-12": ("T2 axial prostate", 3.0),
+}
+
+
+def read_csv(name: str) -> list[dict]:
+    with (ROOT / "data" / name).open(newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def pick_scans(scans: list[dict], per_protocol: int = 3) -> list[dict]:
+    buckets: dict[str, list[dict]] = {}
+    for row in scans:
+        if row["status"] != "completed" or not row["started_at"]:
+            continue
+        bucket = buckets.setdefault(row["protocol_id"], [])
+        if len(bucket) &lt; per_protocol:
+            bucket.append(row)
+    picked = []
+    for protocol_id in SERIES:
+        picked.extend(buckets.get(protocol_id, []))
+    return picked
+
+
+def main() -> None:
+    ARCHIVE.mkdir(exist_ok=True)
+    scans = pick_scans(read_csv("scans.csv"))
+    scanners = {row["scanner_id"]: row for row in read_csv("scanners.csv")}
+    protocols = {row["protocol_id"]: row for row in read_csv("protocols.csv")}
+
+    for index, row in enumerate(scans):
+        scanner = scanners.get(row["scanner_id"], {})
+        protocol = protocols[row["protocol_id"]]
+        series, slice_mm = SERIES[row["protocol_id"]]
+        study_date = row["started_at"][:10].replace("-", "")
+        study_time = row["started_at"][11:16].replace(":", "")
+
+        ds = Dataset()
+        ds.SOPClassUID = MR_IMAGE_STORAGE
+        ds.SOPInstanceUID = generate_uid()
+        ds.AccessionNumber = row["scan_id"]
+        ds.PatientID = row["patient_id"]
+        ds.Modality = "MR"
+        ds.StudyDate = study_date
+        ds.StudyTime = study_time
+        ds.Manufacturer = scanner.get("manufacturer", "")
+        ds.ManufacturerModelName = scanner.get("model", "")
+        ds.StudyDescription = protocol["protocol_name"]
+        ds.ProtocolName = row["protocol_id"]
+        ds.SeriesDescription = series
+        ds.SliceThickness = slice_mm
+        ds.PixelSpacing = [0.3125, 0.3125]
+
+        if scanner.get("field_strength_t"):
+            ds.MagneticFieldStrength = float(scanner["field_strength_t"])
+
+        # Deliberate defects: four headers claim a T2 axial series, and three
+        # files omit the field strength that every other header carries.
+        if index in (7, 13, 21, 30):
+            ds.SeriesDescription = "T2 axial"
+        if index in (4, 17, 26):
+            del ds.MagneticFieldStrength
+
+        file_meta = FileMetaDataset()
+        file_meta.MediaStorageSOPClassUID = ds.SOPClassUID
+        file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
+        file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        ds.file_meta = file_meta
+
+        ds.save_as(ARCHIVE / f"{row['scan_id']}.dcm", enforce_file_format=True)
+
+    print(f"wrote {len(scans)} DICOM files to {ARCHIVE}")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          <pre data-lang="bash"><code>python make_dicom_archive.py</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>wrote 36 DICOM files to .../dicom_archive</code>, and the folder contains 36 files named after scan ids, from <code>S01001.dcm</code> upwards.
+          </div>
+          <p>Three parts of that script are the parts that matter. <code>FileMetaDataset</code> carries the three identifiers a reader needs before it can parse the file. <code>enforce_file_format=True</code> writes a proper DICOM wrapper instead of pydicom's older "like original" output. And <code>generate_uid()</code> produces a unique SOP instance id per file, which is what a PACS would key on.</p>
+          <p>No pixel data is written. That is fine: this project is about metadata, and a header-only file is small enough to commit. Any DICOM viewer that opens the file will simply show an empty image.</p>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Extract the headers into a table</h2></div>
+          <p>Create <code>extract_dicom_metadata.py</code>. It walks the archive, pulls eleven fields and writes one CSV row per file, counting any tag that is missing along the way.</p>
+          <pre data-lang="python"><code>"""Extract DICOM header fields into data/dicom_metadata.csv."""
+import csv
+from pathlib import Path
+
+import pydicom
+
+ROOT = Path(__file__).resolve().parent
+ARCHIVE = ROOT / "dicom_archive"
+OUTPUT = ROOT / "data" / "dicom_metadata.csv"
+
+FIELDS = {
+    "accession_number": "AccessionNumber",
+    "patient_id": "PatientID",
+    "modality": "Modality",
+    "manufacturer": "Manufacturer",
+    "model": "ManufacturerModelName",
+    "field_strength_t": "MagneticFieldStrength",
+    "study_description": "StudyDescription",
+    "series_description": "SeriesDescription",
+    "protocol_name": "ProtocolName",
+    "slice_thickness": "SliceThickness",
+    "study_date": "StudyDate",
+}
+
+
+def main() -> None:
+    rows = []
+    missing: dict[str, int] = {}
+
+    for path in sorted(ARCHIVE.glob("*.dcm")):
+        ds = pydicom.dcmread(path)
+        row = {"file": path.name}
+        for column, keyword in FIELDS.items():
+            value = getattr(ds, keyword, None)
+            if value is None:
+                missing[keyword] = missing.get(keyword, 0) + 1
+            row[column] = "" if value is None else str(value)
+        rows.append(row)
+
+    with OUTPUT.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["file", *FIELDS])
+        writer.writeheader()
+        writer.writerows(rows)
+
+    print(f"{len(rows)} files")
+    for keyword, count in sorted(missing.items()):
+        print(f"  {keyword}: missing on {count} files")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          <pre data-lang="bash"><code>python extract_dicom_metadata.py</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>36 files</code> and <code>MagneticFieldStrength: missing on 3 files</code>. Nothing else is missing, because every other field was written by your generator.
+          </div>
+          <p>The dictionary at the top is doing quiet work. It maps a column name you choose to a DICOM keyword, so the CSV stays readable (<code>field_strength_t</code>, not <code>MagneticFieldStrength</code>) and the extraction is easy to extend. The <code>missing</code> counter is the cheapest possible data-quality report, and it already tells you something true about the archive.</p>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>Join the headers to the bookings</h2></div>
+          <p>Create <code>reconcile.py</code>. It loads both tables and joins on the accession number, which your generator set to the <code>scan_id</code>.</p>
+          <pre data-lang="python"><code>"""Join DICOM metadata to the cleaned scan table."""
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+metadata = pd.read_csv(ROOT / "data" / "dicom_metadata.csv")
+scans = pd.read_csv(
+    ROOT / "data" / "clean_scans.csv",
+    parse_dates=["started_at", "ended_at"],
+)
+
+joined = metadata.merge(
+    scans[["scan_id", "protocol_id", "started_at"]],
+    left_on="accession_number",
+    right_on="scan_id",
+    how="left",
+)
+
+print(f"header rows: {len(metadata)}")
+print(f"matched to a scan: {joined['scan_id'].notna().sum()}")
+print(f"unmatched: {joined['scan_id'].isna().sum()}")</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>header rows: 36</code>, <code>matched to a scan: 36</code>, <code>unmatched: 0</code>.
+          </div>
+          <p>Zero unmatched is the result you want, and it is not luck: the archive was built from the booking table, so the keys must agree. In production, an unmatched accession is a real finding — images with no order, or an order with no images — and the <code>how="left"</code> join is what makes it visible instead of silently dropping rows.</p>
+          <div class="callout callout-note">
+            <strong>Why not join on patient id?</strong>
+            A patient can have several studies, so <code>patient_id</code> is a many-to-many join waiting to duplicate rows. The accession number identifies the study, which is the grain of <code>scans</code>.
+          </div>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Quality checks that a radiographer would ask for</h2></div>
+          <p>Add three checks to <code>reconcile.py</code>. They are simple, and each one maps to a question someone in the department would actually ask.</p>
+          <pre data-lang="python"><code>from make_dicom_archive import SERIES
+
+# 1. Which headers omit the field strength?
+print(f"missing field strength: {metadata['field_strength_t'].isna().sum()}")
+
+# 2. Which series descriptions disagree with the booked protocol?
+expected = metadata["protocol_name"].map(lambda protocol_id: SERIES[protocol_id][0])
+mismatch = metadata["series_description"] != expected
+print(f"series mismatches: {int(mismatch.sum())}")
+print(metadata.loc[mismatch, ["accession_number", "protocol_name", "series_description"]])
+
+# 3. Does the study date in the header match the scan start date?
+header_date = metadata["study_date"].astype(str)
+scan_date = joined["started_at"].dt.strftime("%Y%m%d")
+print(f"study date mismatches: {int((header_date != scan_date).sum())}")</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>missing field strength: 3</code>, <code>series mismatches: 4</code> and <code>study date mismatches: 0</code>. The four mismatched files are <code>S01004</code> (PRT-05), <code>S01005</code> (PRT-08), <code>S01020</code> (PRT-11) and <code>S01023</code> (PRT-03), all reporting <code>T2 axial</code>.
+          </div>
+          <p>Read the results like an analyst. The archive is complete enough to analyse by field strength for 33 of 36 studies, so any field-strength comparison must state that denominator. The four series descriptions disagree with the booked protocol, which is exactly the kind of defect a header-to-order reconciliation catches in a real department — often because a technologist picked a neighbouring protocol on the console.</p>
+          <p>Slice thickness is the third dimension of the check. Print the distinct values to see the acquisition range:</p>
+          <pre data-lang="python"><code>print(sorted(metadata["slice_thickness"].unique()))</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>[1.0, 2.0, 3.0, 4.0]</code>. Four thicknesses across 36 files, matching the protocol list rather than one standard acquisition.
+          </div>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Write the README and commit</h2></div>
+          <pre data-lang="markdown"><code># MRI Ops 04 — DICOM metadata to a table
+
+Two scripts and one reconciliation:
+
+- `make_dicom_archive.py` generates 36 synthetic MRI DICOM files from the
+  booking export.
+- `extract_dicom_metadata.py` walks the archive and writes
+  `data/dicom_metadata.csv`, one row per file.
+- `reconcile.py` joins the headers to `data/clean_scans.csv` and runs three
+  quality checks.
+
+## What I found
+
+- 36 files, 36 rows, and all 36 accession numbers match a completed scan
+  (0 unmatched).
+- 3 of 36 headers omit `MagneticFieldStrength`, so field-strength analysis has
+  a denominator of 33, not 36.
+- 4 headers disagree with the booked protocol: S01004, S01005, S01020, S01023
+  all describe a `T2 axial` series while the booking says otherwise.
+- 0 study dates disagree with the scan start date.
+- Slice thickness takes four values (1.0, 2.0, 3.0, 4.0 mm), following the
+  protocol rather than a single acquisition standard.
+
+## How to run
+
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip install pydicom pandas
+    python make_dicom_archive.py
+    python extract_dicom_metadata.py
+    python reconcile.py
+
+## Limitation
+
+The archive is synthetic and header-only: there is no pixel data, so nothing
+here validates image quality. Four series descriptions were seeded as defects
+by the generator; the check reports them, but a real reconciliation would need
+a per-protocol series catalogue to judge every file, not just these four.</code></pre>
+          <p>Before you commit, decide what not to commit. The 36 DICOM files are small and synthetic, so they can go in; if you ever repeat this with real data, the archive and the extracted CSV must stay out of the repository.</p>
+          <pre data-lang="text"><code>.venv/
+__pycache__/
+*.duckdb
+.DS_Store</code></pre>
+          <pre data-lang="bash"><code>git add .
+git commit -m "Extract DICOM metadata and reconcile it with the booking data"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-04-dicom-metadata.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository contains both scripts, the generator, the 36-file archive, <code>data/dicom_metadata.csv</code>, <code>data/clean_scans.csv</code> and a README with the four findings.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>Extract more tags.</strong> Add <code>RepetitionTime</code>, <code>EchoTime</code>, <code>ScanningSequence</code> and <code>SequenceVariant</code> to <code>FIELDS</code>. None of them are in your generated files, so the missing-tag counter will fire 36 times per field. That is the lesson: add tags only when the source actually has them.</li>
+            <li><strong>Load the CSV into DuckDB.</strong> <code>SELECT manufacturer, ROUND(AVG(field_strength_t), 1) FROM read_csv_auto('data/dicom_metadata.csv') GROUP BY 1</code> proves the table is usable by any tool, not just pandas.</li>
+            <li><strong>Compare field strength with booking duration.</strong> Join the metadata to <code>clean_scans.csv</code> and compare <code>duration_minutes</code> at 1.5T and 3T. Project 02 found medians of 38 and 39 minutes; confirm it from the image side.</li>
+            <li><strong>Write a defects report.</strong> Emit <code>data/dicom_quality.md</code> with the three check results and the affected accession numbers, so the finding is reviewable without running Python.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Where this leads</strong>
+            Project 05 stops reading files one project at a time and builds a warehouse that any of these sources can load into. The DICOM metadata table becomes just another input.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="python-clean-mri-log.html">
+        <span class="pager-label">Previous</span>
+        Project 03 · Clean a messy scan log with pandas
+      </a>
+      <a class="pager-next" href="duckdb-elt-pipeline.html">
+        <span class="pager-label">Next</span>
+        Project 05 · Build an ELT warehouse in DuckDB
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="duckdb-elt-pipeline.html">Project 05</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

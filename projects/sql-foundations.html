@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 01 — Explore the scan log with SQL — MRI Ops Lab</title>
+  <meta name="description" content="Project 01: load the MRI operations CSVs into DuckDB and answer your first operational questions with SELECT, WHERE, GROUP BY and ORDER BY.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 01
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 01 · SQL</p>
+      <h1>Explore the scan log with SQL</h1>
+      <p>You have just joined Northgate Imaging as a data analyst. The operations manager sends three CSV exports and asks a simple question: what actually happened to the bookings in 2025? You will answer it with about ten saved SQL files, one helper script and a README that states what you found.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Beginner</span>
+        <span class="tag">2–3 hours</span>
+        <span class="tag">DuckDB</span>
+        <span class="tag">SQL</span>
+        <span class="tag">No Python beyond one helper</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. Create the project</a></li>
+          <li><a href="#step-2">2. Load the raw CSVs</a></li>
+          <li><a href="#step-3">3. Inspect the columns</a></li>
+          <li><a href="#step-4">4. Rows and scans</a></li>
+          <li><a href="#step-5">5. The booking mix</a></li>
+          <li><a href="#step-6">6. Monthly volume</a></li>
+          <li><a href="#step-7">7. Dirty columns</a></li>
+          <li><a href="#step-8">8. Top protocols</a></li>
+          <li><a href="#step-9">9. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish the <a href="../setup.html">setup guide</a> and put the six CSVs in <code>data/</code>. You need <code>duckdb</code> installed in an active virtual environment.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> a small repository that loads the raw exports into an in-process SQL database and answers seven operational questions, one query per question. The database file is disposable; the SQL is the deliverable.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Load CSV files into DuckDB without losing the mess the export brought with it.</li>
+            <li>Count rows and distinct keys separately, and explain why the numbers differ.</li>
+            <li>Filter and aggregate with <code>WHERE</code>, <code>GROUP BY</code>, <code>ORDER BY</code> and <code>LIMIT</code>.</li>
+            <li>Spot dirty values before they corrupt an answer, and write the question that shows the damage.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "What does a year of bookings at this imaging network look like, and where does the raw export mislead someone who counts rows?"</p>
+          <div class="callout">
+            <strong>How long this takes</strong>
+            Two to three hours if you type the queries yourself. Faster if you paste them, but the checkpoints are what actually teach you: compare your output to the printed one before you move on.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Create the project and a way to run SQL</h2></div>
+          <p>Create the repository with the folder layout you will reuse in every later project: <code>data/</code>, <code>sql/</code>, a helper and a README.</p>
+          <pre data-lang="bash"><code>mkdir mri-ops-01-sql-foundations
+cd mri-ops-01-sql-foundations
+git init
+mkdir data sql
+
+# copy the six CSV files into data/, then:
+python -m venv .venv
+source .venv/Scripts/activate      # Windows (Git Bash or cmd)
+# source .venv/bin/activate         # macOS / Linux
+python -m pip install duckdb</code></pre>
+          <p>Write <code>run_sql.py</code>. It takes a <code>.sql</code> file, runs it against <code>warehouse.duckdb</code> and prints the result as a table. A dozen lines now saves you from retyping queries all afternoon, and later projects reuse it as-is.</p>
+          <pre data-lang="python"><code>"""Run one .sql file against warehouse.duckdb and print the result."""
+import sys
+from pathlib import Path
+
+import duckdb
+
+sql_file = Path(sys.argv[1])
+connection = duckdb.connect("warehouse.duckdb")
+cursor = connection.execute(sql_file.read_text(encoding="utf-8"))
+
+if cursor.description is None:
+    print("Statement executed.")
+else:
+    columns = [column[0] for column in cursor.description]
+    rows = cursor.fetchall()
+
+    print(" | ".join(columns))
+    for row in rows:
+        print(" | ".join("" if value is None else str(value) for value in row))
+
+    print()
+    print(f"{len(rows)} row(s)")</code></pre>
+          <p>Run every query from the project root. DuckDB resolves <code>data/scans.csv</code> relative to the current directory, so a terminal in the wrong folder breaks the load, not the SQL.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>python run_sql.py</code> without an argument fails with an <code>IndexError</code>. That is expected: the helper needs a file name. You will pass one in the next step.
+          </div>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Load the raw CSVs as views</h2></div>
+          <p>DuckDB can query CSV files directly. Create <code>sql/00_load_raw.sql</code> with three views. <code>all_varchar = true</code> is deliberate: load everything as text, exactly as exported, and type it later when you know what is inside.</p>
+          <pre data-lang="sql"><code>CREATE OR REPLACE VIEW raw_scans AS
+SELECT * FROM read_csv_auto('data/scans.csv', all_varchar = true);
+
+CREATE OR REPLACE VIEW raw_scanners AS
+SELECT * FROM read_csv_auto('data/scanners.csv', all_varchar = true);
+
+CREATE OR REPLACE VIEW raw_protocols AS
+SELECT * FROM read_csv_auto('data/protocols.csv', all_varchar = true);</code></pre>
+          <p>Run it once:</p>
+          <pre data-lang="bash"><code>python run_sql.py sql/00_load_raw.sql</code></pre>
+          <p>A view stores the query, not a copy of the rows, so the CSV stays the source of truth. If the file changes, the next query sees the new rows.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The helper prints <code>Statement executed.</code> and no rows. Views are defined, not selected from.
+          </div>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>Inspect the columns</h2></div>
+          <p>Before filtering anything, look at the shape of the table. Create <code>sql/01_inspect.sql</code>:</p>
+          <pre data-lang="sql"><code>DESCRIBE raw_scans;</code></pre>
+          <p>Every column comes back as <code>VARCHAR</code>, including <code>started_at</code> and <code>scheduled_at</code>. That is not a bug: the export is text, and DuckDB is showing you exactly that. It is also the reason you will cast at query time instead of trusting the file.</p>
+          <p>Now look at real rows. Create <code>sql/02_preview.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT scan_id, scanner_id, status, scheduled_at, started_at,
+       body_region, contrast_used
+FROM raw_scans
+ORDER BY scan_id
+LIMIT 5;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Five rows, starting at <code>S01001</code>. <code>scanner_id</code> looks like <code>SCN-01</code>, <code>body_region</code> looks clean in most rows, and <code>scheduled_at</code> is a timestamp written as text. Note the value of <code>status</code> on each row; the next steps depend on it.
+          </div>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Count rows and scans</h2></div>
+          <p>The first question is always "how much data is this". The second is "how much of it is a duplicate". Ask both in one query. Create <code>sql/03_counts.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT
+  COUNT(*) AS rows,
+  COUNT(DISTINCT scan_id) AS scans,
+  COUNT(DISTINCT patient_id) AS patients,
+  COUNT(DISTINCT scanner_id) AS scanners
+FROM raw_scans;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>1820 | 1788 | 908 | 8</code>. Thirty-two rows repeat an existing <code>scan_id</code>: someone appended the same export twice. <code>COUNT(DISTINCT scanner_id)</code> is 8, not 9, because blank values are not counted as a distinct value.
+          </div>
+          <p>This is the first real lesson of the project: <code>COUNT(*)</code> counts export lines, not scans. Every later project dedupes before counting, and project 03 rebuilds this fix in Python.</p>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>What happened to the bookings</h2></div>
+          <p>A booking is not a scan. Group by <code>status</code> to see how many were scanned, cancelled or missed. Create <code>sql/04_status_mix.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT status, COUNT(*) AS scans
+FROM raw_scans
+GROUP BY status
+ORDER BY scans DESC;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>completed | 1592</code>, <code>cancelled | 123</code>, <code>no_show | 105</code>. Three rows, in that order.
+          </div>
+          <p>Read it operationally, not as numbers: about one booking in fourteen is cancelled, and one in seventeen is a no-show. Those are empty slots with staff already rostered, which is why the next project treats them as lost capacity rather than a footnote.</p>
+          <p>These totals include the 32 duplicate rows, so the distinct counts are 1,564 completed, 121 cancelled and 103 no-shows. The ratio barely moves, but the totals do. Say so in the README: it is exactly the kind of detail a reader checks.</p>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Monthly completed volume</h2></div>
+          <p>Operations cares about the shape of the year, not one total. <code>started_at</code> is empty for cancellations and no-shows, so filter to completed rows first and cast the text to a timestamp. Create <code>sql/05_monthly_volume.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT
+  date_trunc('month', try_cast(started_at AS TIMESTAMP)) AS month,
+  COUNT(*) AS scans
+FROM raw_scans
+WHERE status = 'completed'
+GROUP BY month
+ORDER BY month;</code></pre>
+          <p><code>try_cast</code> returns <code>NULL</code> instead of failing on empty strings. That is the difference between a query that survives a messy export and one that stops on the first blank.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Twelve rows. January is <code>132</code>, May is <code>146</code>, November is <code>122</code> and December is <code>146</code>.
+          </div>
+          <p>The volumes are remarkably flat, which is itself a finding: the network is booked to a similar level every month rather than growing or shrinking. In project 02 you will dedupe first and see the same shape with slightly smaller numbers.</p>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Find the dirty columns before they find you</h2></div>
+          <p>Two columns in this export disagree with themselves. Start by listing the values instead of assuming them. Create <code>sql/06_distinct_values.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT DISTINCT contrast_used
+FROM raw_scans
+ORDER BY contrast_used;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Six rows: <code>N</code>, <code>Y</code>, <code>n</code>, <code>y</code>, <code>yes</code> and one blank line. There is no single "yes" value to filter on.
+          </div>
+          <p>So a filter on <code>contrast_used = 'y'</code> silently misses <code>Y</code> and <code>yes</code>. Normalise before you filter. Create <code>sql/07_contrast_count.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT COUNT(*) AS scans
+FROM raw_scans
+WHERE lower(contrast_used) IN ('y', 'yes');</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>376</code>. That is 20.7% of the 1,820 rows, and it is more than a filter on <code>'y'</code> alone will ever return.
+          </div>
+          <p>The same pattern appears in <code>body_region</code>, with case and whitespace variants. Create <code>sql/08_regions.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT DISTINCT body_region
+FROM raw_scans
+ORDER BY body_region;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Fifteen rows for six real body regions, including <code> NEURO</code>, <code>neuro </code>, <code>MSK </code>, <code> msk</code>, <code>BODY </code> and <code>Spine</code>.
+          </div>
+          <p>Now count neuro scans both ways:</p>
+          <pre data-lang="sql"><code>SELECT
+  COUNT(*) FILTER (WHERE body_region = 'Neuro') AS exact_match,
+  COUNT(*) FILTER (WHERE upper(trim(body_region)) = 'NEURO') AS normalised
+FROM raw_scans;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>529 | 667</code>. An exact filter loses about a fifth of the neuro scans. If you had built a report on <code>= 'Neuro'</code>, it would have been quietly wrong, and nobody would have noticed.
+          </div>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Which protocols carry the volume</h2></div>
+          <p>Operations plans staffing around protocols, not totals. Count scans per protocol and express each as a share of the whole export, so the number means something to a manager. Create <code>sql/09_top_protocols.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT
+  protocol_id,
+  COUNT(*) AS scans,
+  ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM raw_scans), 1) AS share_pct
+FROM raw_scans
+GROUP BY protocol_id
+ORDER BY scans DESC
+LIMIT 5;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Five rows: <code>PRT-01 | 373 | 20.5</code>, <code>PRT-05 | 270 | 14.8</code>, <code>PRT-02 | 207 | 11.4</code>, <code>PRT-04 | 174 | 9.6</code>, <code>PRT-07 | 162 | 8.9</code>.
+          </div>
+          <p><code>100.0</code> forces a decimal division. Without it, DuckDB does integer arithmetic and rounds every share to zero, a mistake that looks like a data problem and is really a typing problem.</p>
+          <p>The subquery is a scalar subquery: it returns one value and can be used anywhere a number can. That trick lets you compute a share in one pass without a second query.</p>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Write the README and commit</h2></div>
+          <p>Create <code>README.md</code>. Replace the numbers only if your own query printed something different; if it did, work back through the step that produced it instead of editing the README to match.</p>
+          <pre data-lang="markdown"><code># MRI Ops 01 — SQL foundations
+
+Ten queries against the 2025 MRI booking export for a three-site imaging
+network, written in DuckDB.
+
+## What I answered
+
+- The export has 1,820 rows but only 1,788 distinct scans: 32 rows are
+  duplicate exports, so `COUNT(*)` overstates workload.
+- 1,592 rows are completed, 123 cancelled and 105 no-shows (1,564 / 121 / 103
+  after removing duplicates).
+- Completed volume is flat across the year: 132 in January, 146 in May and 146
+  in December, with a low of 122 in November.
+- `contrast_used` holds six spellings of yes/no; normalising gives 376
+  contrast bookings instead of 0 from a filter on `'y'` alone.
+- `body_region` has 15 strings for six regions. Filtering `= 'Neuro'` finds 529
+  rows; normalising finds 667.
+- The top protocol, PRT-01 (MRI Brain, standard), is 20.5% of bookings.
+
+## How to run
+
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip install duckdb
+    python run_sql.py sql/00_load_raw.sql
+    python run_sql.py sql/04_status_mix.sql
+
+## Files
+
+- `sql/` — one file per question.
+- `run_sql.py` — runs a `.sql` file and prints the result.
+- `data/` — the raw exports, unchanged.
+
+## Limitation
+
+Counts are row-level until the duplicates are removed, and `scheduled_at`
+mixes two date formats; project 03 cleans both properly.</code></pre>
+          <p>Then commit. A README with numbers in it is only honest if you can rerun the queries that produced them, which is why the SQL files are committed alongside it.</p>
+          <pre data-lang="bash"><code>git add .
+git commit -m "Answer the first questions about the 2025 MRI booking export"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-01-sql-foundations.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository contains <code>README.md</code>, <code>run_sql.py</code>, <code>data/</code> with six CSVs and <code>sql/</code> with ten files. The README's numbers match what the queries printed.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <p>Each of these is one query and one sentence in the README. They are what separates a finished exercise from a portfolio piece.</p>
+          <ul>
+            <li><strong>What weekday is this service?</strong> Group completed scans by <code>dayname(started_at)</code> and describe the pattern. You should see a weekday service with a short Saturday list and almost nothing on Sunday.</li>
+            <li><strong>How late do scans start?</strong> Compare <code>scheduled_at</code> with <code>started_at</code> using <code>date_diff('minute', ...)</code> and report the median delay. It is a one-line operational metric once the dates are parsed.</li>
+            <li><strong>Which protocols are cancelled most?</strong> Group by <code>protocol_id</code> and <code>status</code>, then compute the cancellation rate per protocol. Be careful: small denominators produce dramatic percentages.</li>
+          </ul>
+          <div class="callout callout-warn">
+            <strong>Report percentages with their denominator</strong>
+            "12% cancelled" means nothing without "of 1,788 bookings". Write both, always.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="../setup.html">
+        <span class="pager-label">Previous</span>
+        Setup your machine
+      </a>
+      <a class="pager-next" href="sql-joins-windows.html">
+        <span class="pager-label">Next</span>
+        Project 02 · Joins, CTEs and window functions
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="sql-joins-windows.html">Project 02</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

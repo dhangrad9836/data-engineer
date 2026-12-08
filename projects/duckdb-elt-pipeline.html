@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 05 — Build an ELT warehouse in DuckDB — MRI Ops Lab</title>
+  <meta name="description" content="Project 05: build a layered ELT warehouse in DuckDB — raw tables as text, staging views that clean and type the data, and four analysis-ready marts.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 05
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 05 · ELT</p>
+      <h1>Build an ELT warehouse in DuckDB</h1>
+      <p>The first four projects each cleaned the data their own way. That does not scale: two analysts, two definitions, two different answers for "how many scans". Here you build the warehouse those projects should have used — raw files loaded untouched, one staging layer that fixes the export, and four marts that every later project reads.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Intermediate</span>
+        <span class="tag">4–5 hours</span>
+        <span class="tag">DuckDB</span>
+        <span class="tag">ELT</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. The project layout</a></li>
+          <li><a href="#step-2">2. The loader</a></li>
+          <li><a href="#step-3">3. The raw layer</a></li>
+          <li><a href="#step-4">4. Staging the scans</a></li>
+          <li><a href="#step-5">5. Staging the rest</a></li>
+          <li><a href="#step-6">6. Mart: daily volume</a></li>
+          <li><a href="#step-7">7. Mart: protocol performance</a></li>
+          <li><a href="#step-8">8. Mart: turnaround</a></li>
+          <li><a href="#step-9">9. Mart: utilisation</a></li>
+          <li><a href="#step-10">10. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          You need <code>duckdb</code> and the six CSVs. Project 02's typed view is the direct ancestor of the staging model you write here.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> a warehouse file with three layers — <code>raw_*</code> tables that mirror the CSVs, <code>stg_*</code> views that type and clean them, and four <code>mart_*</code> tables that answer operations questions.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Why ELT (load raw, transform in the warehouse) beats transforming files in application code.</li>
+            <li>Separate the raw, staging and mart layers so each has one job.</li>
+            <li>Make a pipeline idempotent: running it twice leaves the same warehouse, not double counts.</li>
+            <li>Build marts at a stated grain, with a share column that sums to one.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "What are the four tables this imaging network needs to run its operations, and what grain is each one at?"</p>
+          <div class="callout callout-note">
+            <strong>ELT, not ETL</strong>
+            In ETL you transform before loading, usually in Python. In ELT you load the export as-is and transform with SQL inside the warehouse. ELT is easier to audit: the raw rows are still there, and every transformation is a file you can read, diff and rerun.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>The project layout</h2></div>
+          <pre data-lang="bash"><code>mkdir mri-ops-05-elt-warehouse
+cd mri-ops-05-elt-warehouse
+git init
+mkdir data pipeline pipeline/sql
+
+# copy the six CSVs into data/, then:
+python -m venv .venv
+source .venv/Scripts/activate      # Windows
+# source .venv/bin/activate         # macOS / Linux
+python -m pip install duckdb</code></pre>
+          <div class="table-wrap">
+            <table>
+              <caption>What goes where</caption>
+              <thead><tr><th>Path</th><th>Job</th></tr></thead>
+              <tbody>
+                <tr><td><code>data/</code></td><td>The exports, untouched.</td></tr>
+                <tr><td><code>pipeline/run_pipeline.py</code></td><td>Loads raw tables, then runs every SQL file in order.</td></tr>
+                <tr><td><code>pipeline/sql/</code></td><td>Staging views and mart tables, numbered by layer.</td></tr>
+                <tr><td><code>warehouse.duckdb</code></td><td>Generated; add <code>*.duckdb</code> to <code>.gitignore</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The numbering is the loading order: <code>10_</code> to <code>19_</code> build staging, <code>20_</code> onwards build marts. The runner sorts the files, so the numbers are the dependency graph.</p>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>The loader</h2></div>
+          <p>Create <code>pipeline/run_pipeline.py</code>. It owns one decision per layer: load raw as text, run the SQL in order, then report what exists.</p>
+          <pre data-lang="python"><code>"""ELT: load the raw exports as text, then build staging views and marts."""
+from pathlib import Path
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+SQL = Path(__file__).resolve().parent / "sql"
+
+RAW_FILES = (
+    "scanners",
+    "protocols",
+    "scans",
+    "reports",
+    "radiologists",
+    "equipment_events",
+)
+
+MARTS = (
+    "mart_daily_site_volume",
+    "mart_protocol_performance",
+    "mart_report_turnaround",
+    "mart_scanner_utilisation",
+)
+
+
+def main() -> None:
+    con = duckdb.connect(str(ROOT / "warehouse.duckdb"))
+
+    for name in RAW_FILES:
+        path = (DATA / f"{name}.csv").as_posix()
+        con.execute(f"DROP TABLE IF EXISTS raw_{name}")
+        con.execute(
+            f"CREATE TABLE raw_{name} AS "
+            f"SELECT * FROM read_csv_auto('{path}', all_varchar = true)"
+        )
+        print(f"loaded raw_{name}")
+
+    for sql_file in sorted(SQL.glob("*.sql")):
+        con.execute(sql_file.read_text(encoding="utf-8"))
+        print(f"ran {sql_file.name}")
+
+    for mart in MARTS:
+        count = con.execute(f"SELECT COUNT(*) FROM {mart}").fetchone()[0]
+        print(f"{mart}: {count} rows")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          <p>Three details are doing real work. <code>(DATA / name).as_posix()</code> builds a forward-slash path, so the SQL string is valid on Windows too. <code>DROP TABLE IF EXISTS</code> before <code>CREATE TABLE</code> makes the layer replaceable rather than append-only. And the mart loop at the end asserts the pipeline produced something, which is the cheapest possible smoke test.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Running <code>python pipeline/run_pipeline.py</code> before writing any SQL prints six <code>loaded raw_*</code> lines. The loader is correct before the transformations exist, which is the order you want to debug in.
+          </div>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>The raw layer keeps the mess</h2></div>
+          <p>Every raw column is <code>VARCHAR</code>. Do not "improve" this layer: its job is to be a faithful, queryable copy of the file that arrived. If someone asks what the export actually said, you can answer without going back to the CSV.</p>
+          <p>Two consequences worth stating in the README. First, the raw layer is disposable and rebuildable, so a failed load is never a data loss. Second, at this size a full refresh is the right choice; at a thousand times the volume you would partition by date and load only new files, and the code would change in this layer only.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>duckdb warehouse.duckdb -c "SELECT COUNT(*) FROM raw_scans"</code> returns 1820, duplicates included. The deduplication belongs to staging, not to the load.
+          </div>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Staging the scans</h2></div>
+          <p>Create <code>pipeline/sql/12_staging_scans.sql</code>. This is the heart of the project: one file that fixes every defect the export has, so no mart ever repeats the logic.</p>
+          <pre data-lang="sql"><code>-- Staging: the one place where the export defects are fixed.
+CREATE OR REPLACE VIEW stg_scans AS
+SELECT
+  scan_id,
+  NULLIF(scanner_id, '') AS scanner_id,
+  protocol_id,
+  patient_id,
+  COALESCE(
+    try_strptime(scheduled_at, '%Y-%m-%d %H:%M'),
+    try_strptime(scheduled_at, '%d/%m/%Y %H:%M')
+  ) AS scheduled_at,
+  try_cast(started_at AS TIMESTAMP) AS started_at,
+  try_cast(ended_at AS TIMESTAMP) AS ended_at,
+  status,
+  upper(trim(body_region)) AS body_region,
+  CASE lower(trim(contrast_used))
+    WHEN 'y' THEN TRUE
+    WHEN 'yes' THEN TRUE
+    WHEN 'n' THEN FALSE
+  END AS contrast_used,
+  NULLIF(trim(technologist_id), '') AS technologist_id
+FROM raw_scans
+QUALIFY row_number() OVER (PARTITION BY scan_id ORDER BY scan_id) = 1;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>SELECT COUNT(*) FROM stg_scans</code> returns <code>1788</code>, and <code>DESCRIBE stg_scans</code> shows <code>scheduled_at</code> as <code>TIMESTAMP</code> rather than text. Both matter: the count proves the dedupe, the types prove the parse.
+          </div>
+          <p>A view is deliberate. Staging stores the recipe, not a copy, so a correction to the cleaning logic propagates to every mart on the next run with no backfill. The cost is that every mart query pays for the cleaning at read time, which is the right trade for 1,788 rows and would need revisiting at a few hundred million.</p>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>Staging the rest</h2></div>
+          <p>Four small files complete the layer. Create <code>pipeline/sql/10_staging_scanners.sql</code>, <code>11_staging_protocols.sql</code>, <code>13_staging_reports.sql</code> and <code>14_staging_equipment_events.sql</code>:</p>
+          <pre data-lang="sql"><code>-- 10_staging_scanners.sql
+CREATE OR REPLACE VIEW stg_scanners AS
+SELECT
+  scanner_id,
+  site,
+  manufacturer,
+  model,
+  CAST(field_strength_t AS DOUBLE) AS field_strength_t,
+  CAST(install_date AS DATE) AS install_date
+FROM raw_scanners;</code></pre>
+          <pre data-lang="sql"><code>-- 11_staging_protocols.sql
+CREATE OR REPLACE VIEW stg_protocols AS
+SELECT
+  protocol_id,
+  protocol_name,
+  body_region,
+  sequence_family,
+  CAST(typical_minutes AS INTEGER) AS typical_minutes,
+  contrast_required = 'y' AS contrast_required
+FROM raw_protocols;</code></pre>
+          <pre data-lang="sql"><code>-- 13_staging_reports.sql
+CREATE OR REPLACE VIEW stg_reports AS
+SELECT
+  report_id,
+  scan_id,
+  radiologist_id,
+  try_cast(reported_at AS TIMESTAMP) AS reported_at,
+  finding_category,
+  CAST(report_minutes AS INTEGER) AS report_minutes
+FROM raw_reports;</code></pre>
+          <pre data-lang="sql"><code>-- 14_staging_equipment_events.sql
+CREATE OR REPLACE VIEW stg_equipment_events AS
+SELECT
+  event_id,
+  scanner_id,
+  event_type,
+  try_cast(started_at AS TIMESTAMP) AS started_at,
+  try_cast(ended_at AS TIMESTAMP) AS ended_at,
+  CAST(downtime_minutes AS INTEGER) AS downtime_minutes,
+  notes
+FROM raw_equipment_events;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>SELECT field_strength_t, install_date FROM stg_scanners LIMIT 2</code> gives <code>1.5</code> and <code>3.0</code> as numbers, with dates like <code>2021-04-12</code> as dates. Compare with <code>SELECT typeof(field_strength_t) FROM stg_scanners LIMIT 1</code>: <code>DOUBLE</code>.
+          </div>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Mart 1: daily volume by site</h2></div>
+          <p>Marts are tables at a stated grain. The first one is one row per site per calendar day. Create <code>pipeline/sql/20_mart_daily_site_volume.sql</code>:</p>
+          <pre data-lang="sql"><code>CREATE OR REPLACE TABLE mart_daily_site_volume AS
+WITH completed AS (
+  SELECT scan_id, scanner_id, CAST(started_at AS DATE) AS scan_date
+  FROM stg_scans
+  WHERE status = 'completed'
+    AND started_at IS NOT NULL
+)
+SELECT
+  c.scan_date,
+  s.site,
+  COUNT(*) AS completed_scans
+FROM completed c
+JOIN stg_scanners s USING (scanner_id)
+GROUP BY 1, 2;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>741</code> rows. The first rows are <code>2025-01-01 | Eastbrook | 2</code>, <code>2025-01-01 | Northgate | 2</code> and <code>2025-01-01 | Riverside | 1</code>.
+          </div>
+          <p>741 is 324 distinct scan dates times three sites, minus the days a site did not scan — which is exactly what a daily mart looks like when most days are quiet. The grain sentence is the deliverable: "one row per site per day with completed scans". If you cannot say that sentence for a mart, the mart is not finished.</p>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Mart 2: protocol performance</h2></div>
+          <p>The second mart is the one a service manager will actually use: volume, median duration and share of all completed work, one row per protocol.</p>
+          <pre data-lang="sql"><code>CREATE OR REPLACE TABLE mart_protocol_performance AS
+SELECT
+  p.protocol_id,
+  p.protocol_name,
+  p.body_region,
+  p.typical_minutes,
+  COUNT(*) AS completed_scans,
+  ROUND(MEDIAN(date_diff('minute', s.started_at, s.ended_at)), 1) AS median_minutes,
+  ROUND(1.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 4) AS share_of_volume
+FROM stg_scans s
+JOIN stg_protocols p USING (protocol_id)
+WHERE s.status = 'completed'
+  AND s.ended_at > s.started_at
+GROUP BY 1, 2, 3, 4;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>15</code> rows. The top three are <code>PRT-01 | MRI Brain (standard) | 320 | 37.0 | 0.2057</code>, <code>PRT-05 | MRI Lumbar Spine | 229 | 32.0 | 0.1472</code> and <code>PRT-02 | MRI Brain with contrast | 186 | 47.0 | 0.1195</code>. The shares sum to <code>1.0</code>.
+          </div>
+          <p><code>SUM(COUNT(*)) OVER ()</code> is a window over an aggregate: after <code>GROUP BY</code>, the total row count is available as a window and divides each group. It is the SQL equivalent of a spreadsheet's grand total row, and it keeps the share honest when filters change.</p>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Mart 3: report turnaround</h2></div>
+          <p>Turnaround is measured from the end of the scan to the signed report, so it needs all three of scans, reports and protocols. One row per body region:</p>
+          <pre data-lang="sql"><code>CREATE OR REPLACE TABLE mart_report_turnaround AS
+SELECT
+  p.body_region,
+  COUNT(*) AS reports,
+  ROUND(MEDIAN(date_diff('minute', s.ended_at, r.reported_at)), 1) AS median_turnaround_minutes,
+  ROUND(AVG(date_diff('minute', s.ended_at, r.reported_at)), 1) AS avg_turnaround_minutes
+FROM stg_reports r
+JOIN stg_scans s USING (scan_id)
+JOIN stg_protocols p USING (protocol_id)
+WHERE r.reported_at IS NOT NULL
+  AND s.ended_at > s.started_at
+GROUP BY 1;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>6</code> rows: <code>Vascular | 54 | 159.0 | 212.2</code>, <code>Cardiac | 28 | 150.0 | 241.5</code>, <code>MSK | 228 | 144.0 | 196.4</code>, <code>Body | 213 | 144.0 | 210.3</code>, <code>Neuro | 547 | 138.0 | 196.6</code>, <code>Spine | 389 | 138.0 | 197.7</code>. Minutes, not hours.
+          </div>
+          <p>The median and the mean disagree by roughly an hour everywhere, which is the useful part of this mart: a small number of reports sit far in the tail, and the mean hides how normal the normal case is. Report both, and say which one you are quoting. The 105 completed scans with no report are not in this mart at all — a different question, answered in project 02 and again in project 08.</p>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Mart 4: scanner utilisation</h2></div>
+          <p>The last mart is per scanner, with the one number a physicist or ops lead asks for: how many hours was each machine actually scanning?</p>
+          <pre data-lang="sql"><code>CREATE OR REPLACE TABLE mart_scanner_utilisation AS
+SELECT
+  s.scanner_id,
+  sc.site,
+  sc.field_strength_t,
+  COUNT(*) AS completed_scans,
+  ROUND(AVG(date_diff('minute', s.started_at, s.ended_at)), 1) AS avg_minutes,
+  ROUND(SUM(date_diff('minute', s.started_at, s.ended_at)) / 60.0, 1) AS occupied_hours
+FROM stg_scans s
+JOIN stg_scanners sc USING (scanner_id)
+WHERE s.status = 'completed'
+  AND s.ended_at > s.started_at
+GROUP BY 1, 2, 3;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>8</code> rows, from <code>SCN-07 | Eastbrook | 1.5 | 199 | 40.6 | 134.7</code> down to <code>SCN-08 | Northgate | 1.5 | 181 | 40.6 | 122.4</code>. The eight scanners total <code>1,028.7</code> occupied hours.
+          </div>
+          <p>Roughly 129 hours per scanner across a year is about 2.5 hours a week, which sounds low until you remember this is a small synthetic network with 4.3 completed scans a day across three sites. The point of the mart is that "busy" is now a number you can defend, not an impression.</p>
+        </section>
+
+        <section class="step" id="step-10">
+          <div class="step-head"><span class="step-num">10</span><h2>Prove idempotency, then commit</h2></div>
+          <p>Run the pipeline twice. The row counts must not change: that is what idempotent means, and it is the property that lets you rerun a failed pipeline without doubling the data.</p>
+          <pre data-lang="bash"><code>python pipeline/run_pipeline.py
+python pipeline/run_pipeline.py</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The second run prints the same counts: <code>mart_daily_site_volume: 741</code>, <code>mart_protocol_performance: 15</code>, <code>mart_report_turnaround: 6</code>, <code>mart_scanner_utilisation: 8</code>.
+          </div>
+          <pre data-lang="markdown"><code># MRI Ops 05 — ELT warehouse in DuckDB
+
+Three layers in one warehouse file:
+
+- `raw_*` — the six CSVs loaded as text, duplicate rows and all.
+- `stg_*` — views that parse two date formats, normalise regions and contrast,
+  blank ids to nulls, and dedupe 1,820 rows to 1,788 scans.
+- `mart_*` — four tables at a stated grain.
+
+## The marts
+
+| Mart | Grain | Rows |
+| --- | --- | --- |
+| `mart_daily_site_volume` | site × calendar day | 741 |
+| `mart_protocol_performance` | protocol | 15 |
+| `mart_report_turnaround` | body region | 6 |
+| `mart_scanner_utilisation` | scanner | 8 |
+
+## What I found
+
+- MRI Brain (standard) is 20.6% of completed volume (320 scans, median 37
+  minutes against a 35-minute slot); the top three protocols are 47.2%.
+- Median report turnaround is 138 minutes for Neuro and Spine, 144 for MSK and
+  Body, 150 for Cardiac and 159 for Vascular. Averages are 40–90 minutes higher,
+  so the tail matters.
+- The eight scanners ran 1,028.7 occupied hours in 2025, between 122.4 and
+  134.7 hours each.
+- December is the busiest month (143 completed scans), November the quietest
+  (120), and the year has no trend.
+
+## How to run
+
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip install duckdb
+    python pipeline/run_pipeline.py
+
+Running it twice produces the same warehouse: every layer is replaceable.
+
+## Limitation
+
+Raw tables are fully replaced on every run. That is correct at this size but
+would reload a year of data to add one day at scale; an incremental load keyed
+on scan date is the next step, and project 07 sets it up.</code></pre>
+          <pre data-lang="bash"><code>git add .
+git commit -m "Build a layered ELT warehouse in DuckDB"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-05-elt-warehouse.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository has the loader, nine SQL files, a README with the mart table, and <code>*.duckdb</code> in <code>.gitignore</code>. Any teammate who clones it can rebuild the warehouse with one command.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>Downtime mart.</strong> <code>stg_equipment_events</code> already holds 53 events. Build <code>mart_scanner_downtime</code> with planned versus unscheduled minutes per scanner and join it to utilisation. SCN-07 has the most downtime (1,380 minutes) and also the most occupied hours, which is a sentence worth writing.</li>
+            <li><strong>Report backlog mart.</strong> A mart at body-region grain with completed scans, reports received and the unreported percentage. The total is 105 of 1,564.</li>
+            <li><strong>Add a data-quality table.</strong> One row per check with the check name, the failing row count and a pass flag, written by the pipeline on each run. Project 07 turns this into a gate.</li>
+            <li><strong>Break the pipeline on purpose.</strong> Rename <code>data/scans.csv</code> and rerun. Note where it fails and what the error says. A pipeline that fails clearly is worth more than one that limps.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Where this leads</strong>
+            Project 06 rebuilds this warehouse in dbt, so the layer ordering, tests and documentation stop being conventions you maintain by hand.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="python-dicom-metadata.html">
+        <span class="pager-label">Previous</span>
+        Project 04 · Turn DICOM headers into a table
+      </a>
+      <a class="pager-next" href="dbt-mri-warehouse.html">
+        <span class="pager-label">Next</span>
+        Project 06 · Model the warehouse with dbt
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="dbt-mri-warehouse.html">Project 06</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

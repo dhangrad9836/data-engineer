@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Dataset — MRI Ops Lab</title>
+  <meta name="description" content="The six-table synthetic MRI operations dataset: schema, sample rows, deliberate data quirks, downloads and a glossary.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="setup.html">Setup</a>
+      <a href="dataset.html" aria-current="page">Dataset</a>
+      <a href="index.html#path">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="index.html">MRI Ops Lab</a><span>/</span> Dataset
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Reference</p>
+      <h1>The MRI operations dataset</h1>
+      <p>One year of bookings, scans, reports and equipment events for a three-site MRI network. Six related tables, about 1,800 scans and enough deliberate mess to make cleaning a real exercise.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Synthetic</span>
+        <span class="tag">6 tables</span>
+        <span class="tag">2025-01-01 → 2025-12-31</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#story">The network</a></li>
+          <li><a href="#schema">Schema</a></li>
+          <li><a href="#tables">Tables</a></li>
+          <li><a href="#quirks">Deliberate quirks</a></li>
+          <li><a href="#download">Download</a></li>
+          <li><a href="#glossary">Glossary</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Start here</strong>
+          Do not memorise this page. Open it next to project 01 and come back when a column name or a quirk surprises you.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="story">
+          <div class="step-head"><span class="step-num">01</span><h2>Three sites, eight scanners, one year</h2></div>
+          <p>Northgate Imaging runs three scanners and is the busiest site. Riverside and Eastbrook have two and three scanners. Every weekday is booked from 08:00 to 17:45, Saturdays are short lists and Sundays are almost always closed. In 2025 the network completed 1,564 MRI scans for 908 patients.</p>
+          <p>The tables come from two real systems, which explains the mess: the scheduling system exports one row per booking, the scanner console exports its own timestamps, and someone in finance appended a second export without reading it.</p>
+          <div class="callout callout-note">
+            <strong>The point of the mess</strong>
+            Projects 01 and 02 make you confront raw data. Project 03 fixes it in pandas. Project 05 fixes it in SQL, once, in staging, so every later project uses clean tables. That progression is the lesson.
+          </div>
+        </section>
+
+        <section class="step" id="schema">
+          <div class="step-head"><span class="step-num">02</span><h2>Schema</h2></div>
+          <p><code>scans</code> is the fact table. Everything that matters for operations hangs off a scan: which scanner ran it, which protocol was booked, who reported it and whether a machine was down that day.</p>
+          <div class="table-wrap">
+            <table>
+              <caption>Relationships</caption>
+              <thead>
+                <tr><th>From</th><th>To</th><th>Cardinality</th><th>Note</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>scans.scanner_id</code></td><td><code>scanners.scanner_id</code></td><td>N : 1</td><td>Nullable: 10 rows have no scanner.</td></tr>
+                <tr><td><code>scans.protocol_id</code></td><td><code>protocols.protocol_id</code></td><td>N : 1</td><td>Always present.</td></tr>
+                <tr><td><code>reports.scan_id</code></td><td><code>scans.scan_id</code></td><td>1 : 1</td><td>One report per completed scan; some are missing.</td></tr>
+                <tr><td><code>reports.radiologist_id</code></td><td><code>radiologists.radiologist_id</code></td><td>N : 1</td><td>Subspecialty usually matches the body region.</td></tr>
+                <tr><td><code>equipment_events.scanner_id</code></td><td><code>scanners.scanner_id</code></td><td>N : 1</td><td>Maintenance and downtime windows.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="step" id="tables">
+          <div class="step-head"><span class="step-num">03</span><h2>The six tables</h2></div>
+
+          <h3>scanners.csv — 8 rows</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type as exported</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>scanner_id</code></td><td>TEXT</td><td>Primary key, <code>SCN-01</code> … <code>SCN-08</code>.</td></tr>
+                <tr><td><code>site</code></td><td>TEXT</td><td>Northgate, Riverside or Eastbrook.</td></tr>
+                <tr><td><code>manufacturer</code></td><td>TEXT</td><td>GE, Siemens, Philips or Canon.</td></tr>
+                <tr><td><code>model</code></td><td>TEXT</td><td>Scanner product name.</td></tr>
+                <tr><td><code>field_strength_t</code></td><td>TEXT</td><td><code>1.5</code> or <code>3.0</code> tesla; stored as text in the export.</td></tr>
+                <tr><td><code>install_date</code></td><td>TEXT (date)</td><td><code>yyyy-mm-dd</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>protocols.csv — 15 rows</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type as exported</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>protocol_id</code></td><td>TEXT</td><td>Primary key, <code>PRT-01</code> … <code>PRT-15</code>.</td></tr>
+                <tr><td><code>protocol_name</code></td><td>TEXT</td><td>Human name, e.g. <code>MRI Brain (standard)</code>.</td></tr>
+                <tr><td><code>body_region</code></td><td>TEXT</td><td>Clean here: Neuro, Spine, MSK, Body, Vascular, Cardiac.</td></tr>
+                <tr><td><code>sequence_family</code></td><td>TEXT</td><td>e.g. <code>T1 / T2 / FLAIR</code>, <code>TOF</code>.</td></tr>
+                <tr><td><code>typical_minutes</code></td><td>TEXT (integer)</td><td>Booked slot length.</td></tr>
+                <tr><td><code>contrast_required</code></td><td>TEXT</td><td><code>y</code> or <code>n</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>scans.csv — 1,820 rows, 1,788 distinct scans</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type as exported</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>scan_id</code></td><td>TEXT</td><td>Natural key, <code>S01001</code> …; 32 rows repeat an existing id.</td></tr>
+                <tr><td><code>scanner_id</code></td><td>TEXT</td><td>Blank on 10 rows.</td></tr>
+                <tr><td><code>protocol_id</code></td><td>TEXT</td><td>Joins to <code>protocols</code>.</td></tr>
+                <tr><td><code>patient_id</code></td><td>TEXT</td><td>Pseudonym, <code>P######</code>. 908 distinct patients.</td></tr>
+                <tr><td><code>scheduled_at</code></td><td>TEXT (mixed)</td><td>88% <code>yyyy-mm-dd HH:MM</code>, 12% <code>dd/mm/yyyy HH:MM</code>.</td></tr>
+                <tr><td><code>started_at</code></td><td>TEXT (timestamp)</td><td>ISO, from the scanner console. Empty when a scan never started.</td></tr>
+                <tr><td><code>ended_at</code></td><td>TEXT (timestamp)</td><td>ISO. Empty for cancellations and no-shows.</td></tr>
+                <tr><td><code>status</code></td><td>TEXT</td><td><code>completed</code>, <code>cancelled</code> or <code>no_show</code>.</td></tr>
+                <tr><td><code>body_region</code></td><td>TEXT</td><td>Dirty: 15 spellings across 6 regions.</td></tr>
+                <tr><td><code>contrast_used</code></td><td>TEXT</td><td><code>y</code>, <code>Y</code>, <code>yes</code>, <code>n</code>, <code>N</code> or blank.</td></tr>
+                <tr><td><code>technologist_id</code></td><td>TEXT</td><td><code>T-01</code> … <code>T-24</code>; blank on 65 rows.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>reports.csv — 1,459 rows</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type as exported</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>report_id</code></td><td>TEXT</td><td>Primary key, <code>RPT-00001</code> …</td></tr>
+                <tr><td><code>scan_id</code></td><td>TEXT</td><td>One report per scan.</td></tr>
+                <tr><td><code>radiologist_id</code></td><td>TEXT</td><td>Joins to <code>radiologists</code>.</td></tr>
+                <tr><td><code>reported_at</code></td><td>TEXT (timestamp)</td><td>ISO; always after the scan ended.</td></tr>
+                <tr><td><code>finding_category</code></td><td>TEXT</td><td><code>normal</code>, <code>incidental</code>, <code>follow_up</code> or <code>urgent</code>.</td></tr>
+                <tr><td><code>report_minutes</code></td><td>TEXT (integer)</td><td>Reporting time, separate from turnaround.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>radiologists.csv — 9 rows</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type as exported</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>radiologist_id</code></td><td>TEXT</td><td><code>RAD-01</code> … <code>RAD-09</code>.</td></tr>
+                <tr><td><code>subspecialty</code></td><td>TEXT</td><td>Neuroradiology, Musculoskeletal, Abdominal, Cardiac, General.</td></tr>
+                <tr><td><code>start_date</code></td><td>TEXT (date)</td><td>When they joined the network.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>equipment_events.csv — 53 rows</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Column</th><th>Type as exported</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>event_id</code></td><td>TEXT</td><td><code>EVT-0001</code> …</td></tr>
+                <tr><td><code>scanner_id</code></td><td>TEXT</td><td>Joins to <code>scanners</code>.</td></tr>
+                <tr><td><code>event_type</code></td><td>TEXT</td><td><code>planned_maintenance</code>, <code>unscheduled_downtime</code>, <code>calibration</code> or <code>software_update</code>.</td></tr>
+                <tr><td><code>started_at</code> / <code>ended_at</code></td><td>TEXT (timestamp)</td><td>ISO.</td></tr>
+                <tr><td><code>downtime_minutes</code></td><td>TEXT (integer)</td><td>Duration as recorded by engineering.</td></tr>
+                <tr><td><code>notes</code></td><td>TEXT</td><td>Free text fault note.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="step" id="quirks">
+          <div class="step-head"><span class="step-num">04</span><h2>Deliberate quirks</h2></div>
+          <p>These are in the data on purpose. Each one is a real pattern from real exports, and each one has a project that fixes it.</p>
+          <div class="table-wrap">
+            <table>
+              <caption>What is wrong, how much, and where you fix it</caption>
+              <thead>
+                <tr><th>Quirk</th><th>Scale</th><th>Fixed in</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Duplicate scan rows</td><td>32 rows, 1,820 → 1,788</td><td>03 (pandas), 05 (SQL)</td></tr>
+                <tr><td>Two date formats in <code>scheduled_at</code></td><td>12% of rows</td><td>03, 05</td></tr>
+                <tr><td>Body-region spelling variants</td><td>15 strings for 6 regions</td><td>03, 05</td></tr>
+                <tr><td>Blank <code>contrast_used</code></td><td>40 rows</td><td>03, 05</td></tr>
+                <tr><td>Blank <code>technologist_id</code></td><td>65 rows</td><td>03</td></tr>
+                <tr><td>Scans with no <code>scanner_id</code></td><td>10 rows</td><td>02 (left join), 05</td></tr>
+                <tr><td>Impossible durations</td><td>8 completed scans end before they start</td><td>03, 07</td></tr>
+                <tr><td>Completed scans with no report</td><td>105 scans</td><td>02, 08 (backlog)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout callout-warn">
+            <strong>Do not fix them by hand</strong>
+            Never edit the raw CSV in a spreadsheet. Write the fix as code so it is reproducible: a pandas function in project 03, a staging view in project 05. Manual fixes disappear the moment the next export arrives.
+          </div>
+        </section>
+
+        <section class="step" id="download">
+          <div class="step-head"><span class="step-num">05</span><h2>Download</h2></div>
+          <p>Six CSV files, UTF-8, comma separated, with a header row. The files are generated and deterministic: regenerating them produces the same bytes.</p>
+          <div class="table-wrap">
+            <table>
+              <caption>Files</caption>
+              <thead>
+                <tr><th>File</th><th>Rows</th><th>Download</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>scanners.csv</code></td><td>8</td><td><a href="data/scanners.csv" download>scanners.csv</a></td></tr>
+                <tr><td><code>protocols.csv</code></td><td>15</td><td><a href="data/protocols.csv" download>protocols.csv</a></td></tr>
+                <tr><td><code>scans.csv</code></td><td>1,820</td><td><a href="data/scans.csv" download>scans.csv</a></td></tr>
+                <tr><td><code>reports.csv</code></td><td>1,459</td><td><a href="data/reports.csv" download>reports.csv</a></td></tr>
+                <tr><td><code>radiologists.csv</code></td><td>9</td><td><a href="data/radiologists.csv" download>radiologists.csv</a></td></tr>
+                <tr><td><code>equipment_events.csv</code></td><td>53</td><td><a href="data/equipment_events.csv" download>equipment_events.csv</a></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>The generator is <a href="datasets/generate_mri_ops_data.py" download>generate_mri_ops_data.py</a>. Run it with <code>python generate_mri_ops_data.py</code> from a repository root and it writes the same six files into <code>data/</code>.</p>
+        </section>
+
+        <section class="step" id="glossary">
+          <div class="step-head"><span class="step-num">06</span><h2>Glossary</h2></div>
+          <p>Enough radiology vocabulary to read the tables, and no more. You do not need to interpret images for any project on this site.</p>
+          <dl>
+            <dt><strong>DICOM</strong></dt>
+            <dd>The file format and standard for medical images. Each file carries a header of text attributes alongside the image data. Project 04 reads those headers.</dd>
+            <dt><strong>Accession number</strong></dt>
+            <dd>The identifier a hospital uses to link an order to its images and report. In project 04's synthetic archive, the accession number is a <code>scan_id</code>, which is what lets you join files to bookings.</dd>
+            <dt><strong>Protocol</strong></dt>
+            <dd>A named scanning recipe for a body region: which sequences, how long, with or without contrast. <code>protocols.csv</code> holds the catalogue; <code>scans.protocol_id</code> says what was booked.</dd>
+            <dt><strong>Sequence</strong></dt>
+            <dd>The pulse program that produces one kind of image, e.g. T1, T2, FLAIR or TOF. <code>sequence_family</code> is a short summary, not a full protocol.</dd>
+            <dt><strong>Contrast</strong></dt>
+            <dd>A gadolinium-based agent given intravenously for some protocols. It lengthens the appointment and changes downstream reporting, which is why it is a separate flag.</dd>
+            <dt><strong>Field strength (T)</strong></dt>
+            <dd>The magnet strength in tesla, 1.5 or 3.0 here. 3T scanners are usually faster and busier, which makes field strength worth grouping by.</dd>
+            <dt><strong>No-show</strong></dt>
+            <dd>A patient who neither attended nor cancelled. About 5.8% of bookings here, and a real operational cost because the slot is wasted.</dd>
+            <dt><strong>Turnaround time</strong></dt>
+            <dd>From the end of the scan to the signed report. The median here is 2.3 hours; the tail is what the reporting backlog project studies.</dd>
+            <dt><strong>Downtime</strong></dt>
+            <dd>Minutes a scanner is unavailable, from <code>equipment_events</code>. Planned maintenance and unscheduled faults have very different operational effects.</dd>
+          </dl>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="setup.html">
+        <span class="pager-label">Previous</span>
+        Setup
+      </a>
+      <a class="pager-next" href="projects/sql-foundations.html">
+        <span class="pager-label">Next</span>
+        Project 01 · Explore the scan log with SQL
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="index.html">Home</a>
+      <a href="setup.html">Setup</a>
+      <a href="projects/sql-foundations.html">Project 01</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

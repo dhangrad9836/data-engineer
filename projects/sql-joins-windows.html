@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 02 — Joins, CTEs and window functions — MRI Ops Lab</title>
+  <meta name="description" content="Project 02: build a typed scans view in DuckDB, then answer site utilisation, report backlog, month-over-month and rolling-volume questions with joins, CTEs and window functions.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 02
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 02 · SQL</p>
+      <h1>Joins, CTEs and window functions</h1>
+      <p>The operations manager trusts your counts. Now the questions get harder: which site is busiest, which scanners carry the load, how quickly are reports signed, and is volume actually changing month to month? The raw export cannot answer any of them without a join, so you build a clean, typed view once and query that.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Beginner</span>
+        <span class="tag">3–4 hours</span>
+        <span class="tag">DuckDB</span>
+        <span class="tag">SQL</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. The typed view</a></li>
+          <li><a href="#step-2">2. Prove the parse</a></li>
+          <li><a href="#step-3">3. Site volume with a join</a></li>
+          <li><a href="#step-4">4. The report backlog</a></li>
+          <li><a href="#step-5">5. HAVING: busy scanners</a></li>
+          <li><a href="#step-6">6. CTE: monthly by site</a></li>
+          <li><a href="#step-7">7. Rolling 7-day average</a></li>
+          <li><a href="#step-8">8. Month-over-month with LAG</a></li>
+          <li><a href="#step-9">9. Protocol performance</a></li>
+          <li><a href="#step-10">10. The operations profile</a></li>
+          <li><a href="#step-11">11. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="sql-foundations.html">project 01</a>. This project repeats the raw views and assumes you know <code>WHERE</code>, <code>GROUP BY</code> and <code>ORDER BY</code>.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> a typed <code>scans</code> view that fixes the date formats, duplicates and dirty flags once, then a set of queries that answer utilisation and reporting questions by joining the six tables.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Create a typed view with <code>try_strptime</code>, <code>try_cast</code>, <code>CASE</code> and <code>NULLIF</code>.</li>
+            <li>Join fact and dimension tables without inflating the counts, and use a <code>LEFT JOIN</code> to find missing rows.</li>
+            <li>Filter groups with <code>HAVING</code>, and build a monthly summary with a CTE.</li>
+            <li>Answer "is it changing" with <code>LAG</code> and a rolling window over a daily series.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "Where is the capacity in this network, and is anything actually changing across the year?"</p>
+          <div class="callout">
+            <strong>The rule for this project</strong>
+            Every query runs against the typed <code>scans</code> view, never against <code>raw_scans</code>. If you find yourself writing <code>try_cast</code> in a business query, the fix belongs in the view.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Build the typed <code>scans</code> view</h2></div>
+          <p>Create the project as in project 01, copy the CSVs into <code>data/</code>, and copy <code>run_sql.py</code>. Create <code>sql/00_load_raw.sql</code> for the four tables this project needs, then <code>sql/10_scans_view.sql</code> for the typed view:</p>
+          <pre data-lang="sql"><code>CREATE OR REPLACE VIEW raw_scans AS
+SELECT * FROM read_csv_auto('data/scans.csv', all_varchar = true);
+
+CREATE OR REPLACE VIEW raw_scanners AS
+SELECT * FROM read_csv_auto('data/scanners.csv', all_varchar = true);
+
+CREATE OR REPLACE VIEW raw_protocols AS
+SELECT * FROM read_csv_auto('data/protocols.csv', all_varchar = true);
+
+CREATE OR REPLACE VIEW raw_reports AS
+SELECT * FROM read_csv_auto('data/reports.csv', all_varchar = true);</code></pre>
+          <pre data-lang="sql"><code>CREATE OR REPLACE VIEW scans AS
+SELECT
+  scan_id,
+  NULLIF(scanner_id, '') AS scanner_id,
+  protocol_id,
+  patient_id,
+  COALESCE(
+    try_strptime(scheduled_at, '%Y-%m-%d %H:%M'),
+    try_strptime(scheduled_at, '%d/%m/%Y %H:%M')
+  ) AS scheduled_at,
+  try_cast(started_at AS TIMESTAMP) AS started_at,
+  try_cast(ended_at AS TIMESTAMP) AS ended_at,
+  status,
+  upper(trim(body_region)) AS body_region,
+  CASE lower(trim(contrast_used))
+    WHEN 'y' THEN TRUE
+    WHEN 'yes' THEN TRUE
+    WHEN 'n' THEN FALSE
+  END AS contrast_used,
+  NULLIF(trim(technologist_id), '') AS technologist_id
+FROM raw_scans
+QUALIFY row_number() OVER (PARTITION BY scan_id ORDER BY scan_id) = 1;</code></pre>
+          <p>Six decisions are packed into that view, and each one is worth understanding:</p>
+          <ul>
+            <li><strong><code>NULLIF(scanner_id, '')</code></strong> turns blank strings into real nulls, so a missing scanner is missing, not empty text.</li>
+            <li><strong><code>COALESCE</code> plus two <code>try_strptime</code> calls</strong> parses both export formats. The first call handles ISO, the second handles <code>dd/mm/yyyy</code>. When both fail you get <code>NULL</code>, not an error.</li>
+            <li><strong><code>upper(trim(body_region))</code></strong> collapses the 15 spellings into 6 regions.</li>
+            <li><strong><code>CASE</code></strong> maps five contrast spellings to true, false or null. Anything unexpected becomes null instead of silently false.</li>
+            <li><strong><code>QUALIFY</code></strong> keeps one row per <code>scan_id</code>, removing the 32 duplicates. It is the cleanest way to dedupe in DuckDB; <code>QUALIFY</code> filters on a window function after the <code>SELECT</code>.</li>
+            <li><strong>Typed timestamps</strong> make comparisons, <code>date_trunc</code> and <code>date_diff</code> safe for every later query.</li>
+          </ul>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>SELECT COUNT(*), COUNT(DISTINCT scan_id) FROM scans;</code> prints <code>1788 | 1788</code>. The duplicate rows are gone and nothing else is.
+          </div>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Prove the date parse</h2></div>
+          <p>Do not take the view on trust. Count the rows that arrived in the second format, then look at one of them.</p>
+          <pre data-lang="sql"><code>SELECT COUNT(*) AS dd_mm_rows
+FROM raw_scans
+WHERE scheduled_at NOT LIKE '____-__-__%';</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>229</code>. About 12% of the export uses <code>dd/mm/yyyy</code>, and those rows are exactly the ones a naive parser rejects.
+          </div>
+          <p>Now read one row end to end. This scan is <code>S01009</code>, and its raw booking string is <code>02/01/2025 13:30</code>:</p>
+          <pre data-lang="sql"><code>SELECT scan_id, scheduled_at, started_at
+FROM scans
+WHERE scan_id = 'S01009';</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>S01009 | 2025-01-02 13:30:00 | 2025-02-20 15:42</code>. The booked date is 2 January, not 1 February. Getting this wrong shifts a scan by a month, which is exactly how a "monthly volume" report ends up wrong without anyone noticing.
+          </div>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>Site volume with a <code>LEFT JOIN</code></h2></div>
+          <p>Each scan knows its scanner, and each scanner knows its site. Join the two, and use a left join so scans with no scanner still appear. Create <code>sql/11_site_volume.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT
+  COALESCE(sc.site, 'unassigned') AS site,
+  COUNT(*) AS completed_scans
+FROM scans s
+LEFT JOIN raw_scanners sc USING (scanner_id)
+WHERE s.status = 'completed'
+GROUP BY 1
+ORDER BY completed_scans DESC;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Northgate | 763</code>, <code>Riverside | 399</code>, <code>Eastbrook | 392</code>, <code>unassigned | 10</code>. Four rows that sum to 1,564, the completed total.
+          </div>
+          <p>Two things to notice. The spread is not even: Northgate carries roughly double the volume of each other site, which matters when you read any per-site average. And an inner <code>JOIN</code> would have silently dropped the 10 unassigned scans, giving a total of 1,554 and a table that does not add up. Use an inner join when missing rows are impossible, a left join when they are data.</p>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>The report backlog</h2></div>
+          <p>The manager asks how many exams were scanned but never reported. That is an anti-join: keep the scans for which no report row exists. Using <code>COUNT</code> instead of <code>COUNT(*)</code> makes the null-ness visible in one query. Create <code>sql/12_report_backlog.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT
+  COUNT(*) AS completed,
+  COUNT(r.scan_id) AS reported,
+  COUNT(*) - COUNT(r.scan_id) AS missing_report
+FROM scans s
+LEFT JOIN raw_reports r USING (scan_id)
+WHERE s.status = 'completed';</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>1564 | 1459 | 105</code>. <code>COUNT(*)</code> counts scans and <code>COUNT(r.scan_id)</code> counts matched reports, because <code>COUNT(column)</code> ignores nulls.
+          </div>
+          <p>Now list the ten oldest unreported scans. Operations needs names, not counts:</p>
+          <pre data-lang="sql"><code>SELECT s.scan_id, s.protocol_id, s.started_at
+FROM scans s
+LEFT JOIN raw_reports r USING (scan_id)
+WHERE s.status = 'completed'
+  AND r.scan_id IS NULL
+ORDER BY s.started_at
+LIMIT 10;</code></pre>
+          <p>This is the query you would actually hand to a reporting lead. It is also the one people get wrong by filtering in the <code>WHERE</code> clause too early: <code>WHERE r.scan_id IS NULL</code> is the anti-join, and moving it into a <code>JOIN</code> condition changes the question.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Ten rows, ordered oldest first. The first row is from early January 2025; the exact scan id will be the earliest completed scan with no report.
+          </div>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>HAVING: which scanners carry the load</h2></div>
+          <p>Filtering rows uses <code>WHERE</code>; filtering groups uses <code>HAVING</code>. Create <code>sql/13_busy_scanners.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT scanner_id, COUNT(*) AS completed_scans
+FROM scans
+WHERE status = 'completed'
+GROUP BY scanner_id
+HAVING COUNT(*) &gt; 150
+ORDER BY completed_scans DESC;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Eight rows, one per scanner, from <code>SCN-04 | 203</code> down to <code>SCN-08 | 181</code>. All eight clear 150, so this threshold hides nothing; try 195 and you keep five of them.
+          </div>
+          <p>Spreading 1,564 completed scans over 8 scanners gives about 195 each, and the export confirms it: no scanner is idle and none is overloaded. That is a finding in itself, and it is the baseline the utilisation project later breaks down by day.</p>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>CTE: monthly volume by site</h2></div>
+          <p>Nested subqueries get unreadable fast. A common table expression names the intermediate result, so the final query reads like a sentence. Create <code>sql/14_monthly_by_site.sql</code>:</p>
+          <pre data-lang="sql"><code>WITH completed AS (
+  SELECT scan_id, scanner_id, started_at
+  FROM scans
+  WHERE status = 'completed'
+    AND started_at IS NOT NULL
+)
+SELECT
+  sc.site,
+  date_trunc('month', c.started_at) AS month,
+  COUNT(*) AS completed_scans
+FROM completed c
+JOIN raw_scanners sc USING (scanner_id)
+GROUP BY 1, 2
+ORDER BY 1, 2;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Thirty-six rows: 12 months for each of the three sites. Eastbrook runs from <code>34</code> in January to <code>19</code> in August and <code>41</code> in December; Northgate peaks at <code>74</code> in December.
+          </div>
+          <p>The <code>WHERE</code> inside the CTE filters rows once, before the join, which is both faster and clearer than repeating the condition in the outer query. The CTE also documents the grain: one row per completed scan.</p>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Rolling 7-day average</h2></div>
+          <p>Daily volume is noisy, especially with a weekend list of one or two scans. A rolling average is how you show a manager the trend without a chart full of spikes. Create <code>sql/15_rolling_average.sql</code>:</p>
+          <pre data-lang="sql"><code>WITH daily AS (
+  SELECT CAST(started_at AS DATE) AS day, COUNT(*) AS scans
+  FROM scans
+  WHERE status = 'completed'
+    AND started_at IS NOT NULL
+  GROUP BY 1
+)
+SELECT
+  d.day,
+  d.scans,
+  ROUND(AVG(b.scans), 1) AS avg_last_7_days
+FROM daily d
+JOIN daily b
+  ON b.day BETWEEN d.day - INTERVAL 6 DAY AND d.day
+GROUP BY 1, 2
+ORDER BY 1;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The first rows are <code>2025-01-01 | 5 | 5.0</code>, <code>2025-01-02 | 4 | 4.5</code>, <code>2025-01-03 | 3 | 4.0</code>, <code>2025-01-04 | 1 | 3.3</code>. Early January is quiet, so the average falls as the window fills.
+          </div>
+          <p>This is a window without a window function: a self-join on a date range does the same job and is easier to reason about on a small dataset. On a large table you would use <code>AVG(...) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)</code> instead. Explain both in the README: knowing when the join is the simpler tool is part of the skill.</p>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Month-over-month with <code>LAG</code></h2></div>
+          <p>Is volume changing? <code>LAG</code> gives each month the previous month's value on the same row. Create <code>sql/16_monthly_change.sql</code>:</p>
+          <pre data-lang="sql"><code>WITH monthly AS (
+  SELECT
+    date_trunc('month', started_at) AS month,
+    COUNT(*) AS scans
+  FROM scans
+  WHERE status = 'completed'
+    AND started_at IS NOT NULL
+  GROUP BY 1
+)
+SELECT
+  month,
+  scans,
+  scans - LAG(scans) OVER (ORDER BY month) AS change
+FROM monthly
+ORDER BY month;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Twelve rows: <code>2025-01-01 | 130 | NULL</code>, <code>2025-02-01 | 121 | -9</code>, <code>2025-05-01 | 142 | 16</code>, <code>2025-11-01 | 120 | -7</code>, <code>2025-12-01 | 143 | 23</code>. January's change is null because there is no earlier row.
+          </div>
+          <p>Now the honest read: the changes are noise, not a trend. Twelve months move between 120 and 143, which is a flat service, not a growing one. A percentage change column is a useful addition, but it does not change the conclusion. Say it in the README: "no growth, seasonal or otherwise, across 2025".</p>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Protocol performance</h2></div>
+          <p>The most useful table in the project: for each protocol, how many scans it ran and how long they actually took against the booked time. Create <code>sql/17_protocol_performance.sql</code>:</p>
+          <pre data-lang="sql"><code>SELECT
+  p.protocol_name,
+  p.typical_minutes,
+  COUNT(*) AS scans,
+  ROUND(MEDIAN(date_diff('minute', s.started_at, s.ended_at)), 1) AS median_minutes
+FROM scans s
+JOIN raw_protocols p USING (protocol_id)
+WHERE s.status = 'completed'
+  AND s.ended_at &gt; s.started_at
+GROUP BY 1, 2
+ORDER BY scans DESC;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Fifteen rows. The top three are <code>MRI Brain (standard) | 35 | 320 | 37.0</code>, <code>MRI Lumbar Spine | 30 | 229 | 32.0</code> and <code>MRI Brain with contrast | 45 | 186 | 47.0</code>.
+          </div>
+          <p><code>MEDIAN</code> is robust to the eight impossible durations that this filter removes anyway, and it does not get dragged around by one 63-minute cardiac scan. Every protocol runs between one and three minutes over its booked slot: small per exam, meaningful across a year of 1,564 scans, and exactly the kind of finding a scheduling team can act on.</p>
+          <p>Use <code>WHERE s.ended_at &gt; s.started_at</code> rather than <code>&gt;=</code>: a zero-minute scan is impossible, so it is a data error and belongs outside the duration statistics.</p>
+        </section>
+
+        <section class="step" id="step-10">
+          <div class="step-head"><span class="step-num">10</span><h2>The operations profile</h2></div>
+          <p>Two last queries finish the picture. First, the no-show rate by site, using <code>FILTER</code> to count one status without a subquery:</p>
+          <pre data-lang="sql"><code>SELECT
+  sc.site,
+  COUNT(*) AS bookings,
+  COUNT(*) FILTER (WHERE s.status = 'no_show') AS no_shows,
+  ROUND(100.0 * COUNT(*) FILTER (WHERE s.status = 'no_show') / COUNT(*), 1) AS no_show_pct
+FROM scans s
+JOIN raw_scanners sc USING (scanner_id)
+GROUP BY 1
+ORDER BY no_show_pct DESC;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Northgate | 881 | 55 | 6.2</code>, <code>Eastbrook | 445 | 26 | 5.8</code>, <code>Riverside | 452 | 22 | 4.9</code>.
+          </div>
+          <p>Then the weekday profile:</p>
+          <pre data-lang="sql"><code>SELECT
+  dayname(started_at) AS weekday,
+  COUNT(*) AS completed_scans
+FROM scans
+WHERE status = 'completed'
+  AND started_at IS NOT NULL
+GROUP BY 1
+ORDER BY 2 DESC;</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>Thursday | 301</code>, <code>Friday | 298</code>, <code>Monday | 293</code>, <code>Tuesday | 286</code>, <code>Wednesday | 285</code>, <code>Saturday | 90</code>, <code>Sunday | 11</code>.
+          </div>
+          <p>That is a weekday service: Monday to Friday are indistinguishable, Saturday is a third of a weekday and Sunday is effectively closed. A manager reading that table can argue about staff rosters immediately, which is the point of the whole project.</p>
+        </section>
+
+        <section class="step" id="step-11">
+          <div class="step-head"><span class="step-num">11</span><h2>Write the README and commit</h2></div>
+          <p>Create <code>README.md</code>. The findings below are what the queries printed; if yours differ, the bug is in a step, not in the numbers.</p>
+          <pre data-lang="markdown"><code># MRI Ops 02 — Joins, CTEs and window functions
+
+Seventeen queries against the 2025 MRI booking export, written in DuckDB.
+Every business query runs against a typed `scans` view.
+
+## The view
+
+`sql/10_scans_view.sql` parses two date formats with `try_strptime`, maps six
+contrast spellings to a boolean, normalises body regions, converts blank scanner
+ids to nulls and removes 32 duplicate rows with `QUALIFY`. Result: 1,788 scans.
+
+## What I found
+
+- Volume is concentrated: Northgate completed 763 scans, Riverside 399 and
+  Eastbrook 392; 10 completed scans have no scanner id.
+- 105 of 1,564 completed scans have no report row (`LEFT JOIN` anti-join).
+- All eight scanners carry roughly the same load, 181 to 203 completed scans.
+- Completed volume is flat: 120 to 143 per month, and December is +23 on
+  November — noise, not a trend.
+- The five MRI Brain protocols dominate; MRI Brain (standard) alone ran 320
+  completed scans at a median of 37 minutes against a 35-minute slot.
+- No-shows are 6.2% at Northgate, 5.8% at Eastbrook and 4.9% at Riverside.
+- The service is weekday-only: Monday to Friday run 285–301 completed scans,
+  Saturday 90 and Sunday 11.
+
+## How to run
+
+    python -m venv .venv
+    source .venv/Scripts/activate
+    python -m pip install duckdb
+    python run_sql.py sql/00_load_raw.sql
+    python run_sql.py sql/10_scans_view.sql
+    python run_sql.py sql/11_site_volume.sql
+
+## Limitation
+
+`reports.reported_at` is parsed with `try_cast`, and five reports are signed
+more than 24 hours after the scan; the 105 unreported scans are excluded from
+every turnaround figure rather than counted as zero.</code></pre>
+          <p>Commit. Note the limitation section honestly: every analyst has one, and writing it is what makes the numbers trustworthy.</p>
+          <pre data-lang="bash"><code>git add .
+git commit -m "Answer utilisation and reporting questions with joins and windows"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-02-sql-joins-windows.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository has <code>run_sql.py</code>, <code>data/</code>, <code>sql/</code> with the raw load, the typed view and eight business queries, and a README whose numbers match your terminal output.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>Report turnaround by body region.</strong> Join <code>scans</code> to <code>raw_reports</code> and take <code>MEDIAN(date_diff('minute', ended_at, reported_at)) / 60.0</code>. The medians sit between 2.3 and 2.7 hours, and the order of the regions is a genuine surprise worth a paragraph.</li>
+            <li><strong>Does a stronger magnet scan faster?</strong> Group completed scans by <code>field_strength_t</code>. The medians are 38.0 minutes at 1.5T and 39.0 at 3T: no meaningful difference, which is a useful negative result.</li>
+            <li><strong>How much contrast work is there?</strong> <code>COUNT(*) FILTER (WHERE contrast_used)</code> over completed scans gives 332 of 1,564, so 21.2% of exams need the extra preparation time that contrast implies.</li>
+            <li><strong>Repeat patients.</strong> Group completed scans by <code>patient_id</code> and count how many patients had two or more exams. 849 patients account for 1,564 completed scans, so repeat imaging is common; be careful to say that the dataset has no clinical reason attached.</li>
+          </ul>
+          <div class="callout callout-warn">
+            <strong>Do not compare medians of different denominators</strong>
+            Every figure above is over completed scans only. If you mix in cancellations with no duration, the medians move for a reason that has nothing to do with scanning speed.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="sql-foundations.html">
+        <span class="pager-label">Previous</span>
+        Project 01 · Explore the scan log with SQL
+      </a>
+      <a class="pager-next" href="python-clean-mri-log.html">
+        <span class="pager-label">Next</span>
+        Project 03 · Clean a messy scan log with pandas
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="python-clean-mri-log.html">Project 03</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

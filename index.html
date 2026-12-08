@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>MRI Ops Lab — a data engineering portfolio, built on MRI operations data</title>
+  <meta name="description" content="Nine guided data engineering projects for SQL, Python, dbt, pipelines and Power BI, built on a synthetic MRI imaging-centre dataset. Follow the steps, build the projects, publish the portfolio.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="setup.html">Setup</a>
+      <a href="dataset.html">Dataset</a>
+      <a href="index.html#path">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">MRI Ops Lab · self-paced curriculum</p>
+        <h1>A data engineering portfolio, built on <em>MRI operations data</em>.</h1>
+        <p class="lede">Nine projects, in order. Each one is a working brief from an imaging centre: scanner schedules, protocol mixes, reporting backlogs and downtime. You get the steps, the code and the checkpoint for every stage, so you finish with projects you can show, not just tutorials you watched — including a Power BI report built on the warehouse.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="projects/sql-foundations.html">
+            Start with project 01
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6"/>
+            </svg>
+          </a>
+          <a class="btn" href="dataset.html">Meet the dataset</a>
+        </div>
+        <ul class="stat-row">
+          <li><span class="stat-value">9</span><span class="stat-label">projects</span></li>
+          <li><span class="stat-value">6</span><span class="stat-label">tables</span></li>
+          <li><span class="stat-value">1,788</span><span class="stat-label">scans</span></li>
+          <li><span class="stat-value">0</span><span class="stat-label">real patients</span></li>
+        </ul>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 400 400" role="presentation">
+          <defs>
+            <radialGradient id="bore" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#5eead4" stop-opacity="0.2"/>
+              <stop offset="65%" stop-color="#5eead4" stop-opacity="0.04"/>
+              <stop offset="100%" stop-color="#5eead4" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <circle cx="200" cy="200" r="185" fill="url(#bore)"/>
+          <circle cx="200" cy="200" r="168" fill="none" stroke="#1d3138"/>
+          <circle cx="200" cy="200" r="150" fill="none" stroke="#284852" stroke-width="11" opacity="0.4"/>
+          <circle cx="200" cy="200" r="138" fill="none" stroke="#22363f"/>
+          <g class="slice-spin" fill="none" stroke-linecap="round">
+            <circle cx="200" cy="200" r="138" stroke="#2a4650" stroke-dasharray="3 10"/>
+            <path d="M 200 62 A 138 138 0 0 1 322 133" stroke="#5eead4" stroke-width="2" opacity="0.7"/>
+            <path d="M 318 272 A 138 138 0 0 1 200 338" stroke="#7dd3fc" stroke-width="2" opacity="0.45"/>
+            <path d="M 78 200 A 138 138 0 0 1 142 82" stroke="#5eead4" stroke-width="1.6" opacity="0.3"/>
+          </g>
+          <ellipse cx="200" cy="200" rx="88" ry="88" fill="#0a1418" stroke="#2a4650"/>
+          <circle cx="200" cy="200" r="56" fill="none" stroke="#5eead4" stroke-width="1.4" opacity="0.5"/>
+          <circle cx="200" cy="200" r="20" fill="#0d1c21" stroke="#7dd3fc" stroke-width="1.5"/>
+          <line x1="200" y1="144" x2="200" y2="178" stroke="#5eead4" opacity="0.45"/>
+          <g fill="#5eead4">
+            <circle cx="152" cy="156" r="2.1" opacity="0.75"/>
+            <circle cx="243" cy="165" r="1.6" opacity="0.5"/>
+            <circle cx="262" cy="232" r="2" opacity="0.6"/>
+            <circle cx="178" cy="262" r="1.5" opacity="0.45"/>
+            <circle cx="139" cy="216" r="1.7" opacity="0.5"/>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="section-head">
+        <p class="eyebrow">How the lab works</p>
+        <h2>Read the brief. Follow the steps. Ship the project.</h2>
+        <p>There are no videos and no hidden solutions. Every page is the same brief an analyst would get on their first week in an imaging department, broken into steps small enough to finish in one sitting.</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="card-top"><span class="card-index">i</span><span class="tag">1</span></div>
+          <h3>Pick a project</h3>
+          <p>Each project states what you are building, what you need to know first and the question the finished work answers. Start at 01 unless you already write SQL comfortably.</p>
+        </div>
+        <div class="card">
+          <div class="card-top"><span class="card-index">ii</span><span class="tag">2</span></div>
+          <h3>Follow the steps</h3>
+          <p>Every step explains why it exists, gives you code to paste, and ends with a checkpoint: the result you should see before you move on. If your number differs, you know exactly which step to revisit.</p>
+        </div>
+        <div class="card">
+          <div class="card-top"><span class="card-index">iii</span><span class="tag">3</span></div>
+          <h3>Publish the result</h3>
+          <p>Every project ends with a repository, a README and a finding. That is what a hiring manager actually reads, and what turns nine exercises into a portfolio.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="path">
+      <div class="section-head">
+        <p class="eyebrow">The learning path</p>
+        <h2>Nine projects, one dataset, one order</h2>
+        <p>Projects 01 to 08 build on one another: by 08 you have a tested pipeline, a modelled warehouse, a scheduled job and a published dashboard that all describe the same MRI service. Project 09 takes that warehouse into Power BI, the tool most imaging departments actually report in.</p>
+      </div>
+      <div class="cards">
+        <a class="card" href="projects/sql-foundations.html">
+          <div class="card-top"><span class="card-index">01</span><span class="tag">SQL</span></div>
+          <h3>Explore the scan log with SQL</h3>
+          <p>Load the raw CSVs into DuckDB and answer your first operational questions with <code>SELECT</code>, <code>WHERE</code>, <code>GROUP BY</code> and <code>ORDER BY</code> — duplicates, blanks and all.</p>
+          <div class="card-foot"><span class="tag tag-accent">Beginner</span><span class="tag">2–3 h</span><span class="tag">DuckDB</span></div>
+        </a>
+        <a class="card" href="projects/sql-joins-windows.html">
+          <div class="card-top"><span class="card-index">02</span><span class="tag">SQL</span></div>
+          <h3>Joins, CTEs and window functions</h3>
+          <p>Combine scans with scanners, protocols and reports. Then answer the questions managers ask: utilisation by site, report backlog, month-over-month change, rolling volume.</p>
+          <div class="card-foot"><span class="tag tag-accent">Beginner</span><span class="tag">3–4 h</span><span class="tag">DuckDB</span></div>
+        </a>
+        <a class="card" href="projects/python-clean-mri-log.html">
+          <div class="card-top"><span class="card-index">03</span><span class="tag">Python</span></div>
+          <h3>Clean a messy scan log with pandas</h3>
+          <p>The CSV has duplicate scans, two date formats, blank fields and impossible durations. Build a repeatable cleaning script with a profile, a fix log and a clean export.</p>
+          <div class="card-foot"><span class="tag tag-accent">Beginner</span><span class="tag">3–4 h</span><span class="tag">pandas</span></div>
+        </a>
+        <a class="card" href="projects/python-dicom-metadata.html">
+          <div class="card-top"><span class="card-index">04</span><span class="tag">Python</span></div>
+          <h3>Turn DICOM headers into a table</h3>
+          <p>Read real DICOM metadata, build a small archive of your own MRI files, and extract the headers into a tidy table you can join back to scheduling data.</p>
+          <div class="card-foot"><span class="tag tag-accent">Intermediate</span><span class="tag">2–3 h</span><span class="tag">pydicom</span></div>
+        </a>
+        <a class="card" href="projects/duckdb-elt-pipeline.html">
+          <div class="card-top"><span class="card-index">05</span><span class="tag">ELT</span></div>
+          <h3>Build an ELT warehouse in DuckDB</h3>
+          <p>Stop querying CSVs directly. Load raw tables as text, clean and type them in staging views, then publish marts for daily volume, protocol performance and turnaround.</p>
+          <div class="card-foot"><span class="tag tag-accent">Intermediate</span><span class="tag">4–5 h</span><span class="tag">DuckDB</span></div>
+        </a>
+        <a class="card" href="projects/dbt-mri-warehouse.html">
+          <div class="card-top"><span class="card-index">06</span><span class="tag">dbt</span></div>
+          <h3>Model the warehouse with dbt</h3>
+          <p>Rebuild the warehouse as a dbt project: sources, staging models, tests, marts and generated documentation — the structure a real analytics team expects.</p>
+          <div class="card-foot"><span class="tag tag-accent">Intermediate</span><span class="tag">5–6 h</span><span class="tag">dbt-duckdb</span></div>
+        </a>
+        <a class="card" href="projects/pipeline-orchestration.html">
+          <div class="card-top"><span class="card-index">07</span><span class="tag">Pipelines</span></div>
+          <h3>Orchestrate it, idempotently</h3>
+          <p>Turn the SQL and Python into one command: staged, re-runnable, logged, gated by data-quality checks and scheduled daily in GitHub Actions.</p>
+          <div class="card-foot"><span class="tag tag-accent">Intermediate</span><span class="tag">4–5 h</span><span class="tag">GitHub Actions</span></div>
+        </a>
+        <a class="card" href="projects/portfolio-dashboard.html">
+          <div class="card-top"><span class="card-index">08</span><span class="tag">Capstone</span></div>
+          <h3>Publish the dashboard and case study</h3>
+          <p>Query the marts, render a static operations dashboard, publish it on GitHub Pages, and write the case study that explains what the imaging centre should change.</p>
+          <div class="card-foot"><span class="tag tag-warn">Advanced</span><span class="tag">4–6 h</span><span class="tag">GitHub Pages</span></div>
+        </a>
+        <a class="card" href="projects/powerbi-report.html">
+          <div class="card-top"><span class="card-index">09</span><span class="tag">Power BI</span></div>
+          <h3>Build the operations report in Power BI</h3>
+          <p>Export the warehouse as a star schema, model it in Power BI Desktop with nine relationships, write the DAX measures and build a four-page report with shared slicers, a theme and a PDF.</p>
+          <div class="card-foot"><span class="tag tag-accent">Intermediate</span><span class="tag">4–6 h</span><span class="tag">DAX</span><span class="tag">Windows</span></div>
+        </a>
+      </div>
+    </section>
+
+    <section class="section" id="dataset">
+      <div class="section-head">
+        <p class="eyebrow">The dataset</p>
+        <h2>One year of MRI operations at a three-site imaging network</h2>
+        <p>Six related tables describing what was booked, what was scanned, who reported it and when a scanner went down. It is synthetic: no real patient, scanner or staff data, and it is small enough to keep in a repository.</p>
+      </div>
+      <div class="prose">
+        <ul class="checklist">
+          <li><strong>1,788 scans</strong> for 908 patients across 12 months, with 1,564 completed exams.</li>
+          <li><strong>8 scanners</strong> at three sites, across 15 protocols, with contrast and sequence details.</li>
+          <li><strong>Enough mess to practise on:</strong> duplicate rows, two date formats, 15 spellings of 6 body regions and 8 impossible scan durations.</li>
+          <li><strong>Realistic operational questions:</strong> Which site is busiest? Which protocols run over their booked time? How long do reports take? Where are the no-shows?</li>
+        </ul>
+        <div class="actions">
+          <a class="btn" href="dataset.html">Read the full dataset guide</a>
+          <a class="btn" href="data/scans.csv" download>Download scans.csv</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="before">
+      <div class="section-head">
+        <p class="eyebrow">Before you start</p>
+        <h2>A laptop, Python and a GitHub account</h2>
+      </div>
+      <div class="prose">
+        <p>Every project runs locally: a Python virtual environment, the dataset CSVs and a <code>.duckdb</code> file. No cloud account, no paid service and no SQL server to install. You publish the results with git, which is where the portfolio lives.</p>
+        <ul class="checklist">
+          <li>Python 3.11 or newer (3.12 recommended), with <code>venv</code>.</li>
+          <li>Git and a GitHub account, for the repositories and the capstone dashboard.</li>
+          <li>An editor. VS Code is plenty; a SQL file and a terminal are all you strictly need.</li>
+          <li>Power BI Desktop for <a href="projects/powerbi-report.html">project 09</a> — free, but Windows only.</li>
+        </ul>
+        <p>The <a href="setup.html">setup guide</a> walks through the installs, the virtual environment, the folder layout and a smoke test, plus fixes for the errors people actually hit on Windows and macOS.</p>
+      </div>
+    </section>
+
+    <section class="section" id="portfolio">
+      <div class="section-head">
+        <p class="eyebrow">What you finish with</p>
+        <h2>Nine projects, not nine notebooks</h2>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <div class="card-top"><span class="card-index">a</span><span class="tag">Repo</span></div>
+          <h3>A repository per project</h3>
+          <p>Each project ends with its own git repository: the SQL or Python, the data or the download script, and a README that someone else can run.</p>
+        </div>
+        <div class="card">
+          <div class="card-top"><span class="card-index">b</span><span class="tag">README</span></div>
+          <h3>A README with a finding</h3>
+          <p>The template in every project asks the question, the approach, the result and the limitation. That is the form interviews and code reviews take.</p>
+        </div>
+        <div class="card">
+          <div class="card-top"><span class="card-index">c</span><span class="tag">Story</span></div>
+          <h3>One thread through the data</h3>
+          <p>All nine projects study the same MRI service, so you can talk about the whole system: bookings, utilisation, turnaround, downtime and reporting.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="setup.html">Setup</a>
+      <a href="dataset.html">Dataset</a>
+      <a href="projects/sql-foundations.html">Project 01</a>
+      <a href="projects/portfolio-dashboard.html">Project 08</a>
+      <a href="projects/powerbi-report.html">Power BI</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

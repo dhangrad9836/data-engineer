@@ -1,0 +1,9 @@
+scanner_id,site,manufacturer,model,field_strength_t,install_date
+SCN-01,Northgate,GE,SIGNA Artist,1.5,2021-04-12
+SCN-02,Northgate,Siemens,MAGNETOM Vida,3.0,2022-09-02
+SCN-03,Northgate,Philips,Ingenia Elition,3.0,2023-01-20
+SCN-04,Riverside,Siemens,MAGNETOM Altea,1.5,2020-11-05
+SCN-05,Riverside,GE,SIGNA Premier,3.0,2024-02-14
+SCN-06,Eastbrook,Canon,Vantage Galan,3.0,2022-06-30
+SCN-07,Eastbrook,Siemens,MAGNETOM Sola,1.5,2019-03-18
+SCN-08,Northgate,Philips,Ingenia,1.5,2018-08-27

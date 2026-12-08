@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 07 — Orchestrate it, idempotently — MRI Ops Lab</title>
+  <meta name="description" content="Project 07: turn the MRI SQL and Python into one idempotent pipeline with stages, logging, a data-quality gate, run reports and a daily GitHub Actions schedule.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 07
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 07 · Pipelines</p>
+      <h1>Orchestrate it, idempotently</h1>
+      <p>A pipeline is not a notebook you remember to run. It is one command that loads, transforms, checks its own output, writes down what happened, and exits with a code a scheduler can act on. That is the difference between a project and something a hospital could actually operate.</p>
+      <div class="meta-row">
+        <span class="tag tag-accent">Intermediate</span>
+        <span class="tag">4–5 hours</span>
+        <span class="tag">Python</span>
+        <span class="tag">GitHub Actions</span>
+        <span class="tag">Data quality</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. The layout</a></li>
+          <li><a href="#step-2">2. Stages with logging</a></li>
+          <li><a href="#step-3">3. The quality gate</a></li>
+          <li><a href="#step-4">4. Write the report</a></li>
+          <li><a href="#step-5">5. Record every run</a></li>
+          <li><a href="#step-6">6. Run it and read it</a></li>
+          <li><a href="#step-7">7. Fail on purpose</a></li>
+          <li><a href="#step-8">8. Schedule it</a></li>
+          <li><a href="#step-9">9. README and commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="duckdb-elt-pipeline.html">project 05</a>. This project reuses its <code>pipeline/sql/</code> files unchanged; only the runner is new.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> <code>pipeline/run.py</code>, a single entry point with four stages — load raw, build models, run the quality gate, write a report — plus a run history table and a GitHub Actions schedule.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Structure a pipeline as named stages with timings and log lines you can read at 2am.</li>
+            <li>Tell blocking checks from monitoring checks, and gate on the right ones.</li>
+            <li>Return a meaningful exit code so a scheduler knows whether to alert.</li>
+            <li>Emit artifacts (a report and a JSON summary) that survive the run.</li>
+            <li>Schedule the job in GitHub Actions, and understand what "scheduled" actually guarantees.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "How would someone on call know this pipeline ran, whether it worked, and what changed?"</p>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>The layout</h2></div>
+          <pre data-lang="bash"><code>mkdir mri-ops-07-orchestration
+cd mri-ops-07-orchestration
+git init
+mkdir data pipeline pipeline/sql reports
+
+# copy the six CSVs into data/
+# copy pipeline/sql/*.sql from project 05
+
+python -m venv .venv
+source .venv/Scripts/activate      # Windows
+# source .venv/bin/activate         # macOS / Linux
+python -m pip install duckdb
+printf 'duckdb>=1.0\n' &gt; requirements.txt</code></pre>
+          <p>Nothing in <code>pipeline/sql/</code> changes. The SQL files already own the transformations; the runner owns sequencing, checks and reporting. Keeping those responsibilities apart is what lets you rerun the pipeline without wondering which step half-finished.</p>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Stages with logging</h2></div>
+          <p>Create <code>pipeline/run.py</code>. Start with the constants and the two stage functions. Every log line carries a timestamp, and every SQL file is timed, because "which step slowed down" is the first question when a nightly job starts missing its window.</p>
+          <pre data-lang="python"><code>"""Run the MRI operations pipeline end to end.
+
+Stages: load raw text tables, build staging views and marts, run the
+data-quality gate, write a report, record the run, exit non-zero on failure.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+SQL = ROOT / "pipeline" / "sql"
+REPORTS = ROOT / "reports"
+WAREHOUSE = ROOT / "warehouse.duckdb"
+
+RAW_FILES = (
+    "scanners",
+    "protocols",
+    "scans",
+    "reports",
+    "radiologists",
+    "equipment_events",
+)
+
+MARTS = (
+    "mart_daily_site_volume",
+    "mart_protocol_performance",
+    "mart_report_turnaround",
+    "mart_scanner_utilisation",
+)
+
+
+def log(message: str) -> None:
+    stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+    print(f"[{stamp}] {message}", flush=True)
+
+
+def load_raw(con: duckdb.DuckDBPyConnection) -> int:
+    total = 0
+    for name in RAW_FILES:
+        path = (DATA / f"{name}.csv").as_posix()
+        con.execute(f"DROP TABLE IF EXISTS raw_{name}")
+        con.execute(
+            f"CREATE TABLE raw_{name} AS "
+            f"SELECT * FROM read_csv_auto('{path}', all_varchar = true)"
+        )
+        rows = con.execute(f"SELECT COUNT(*) FROM raw_{name}").fetchone()[0]
+        total += rows
+        log(f"loaded raw_{name}: {rows} rows")
+    return total
+
+
+def build(con: duckdb.DuckDBPyConnection) -> None:
+    for sql_file in sorted(SQL.glob("*.sql")):
+        started = time.perf_counter()
+        con.execute(sql_file.read_text(encoding="utf-8"))
+        log(f"ran {sql_file.name} in {time.perf_counter() - started:.2f}s")</code></pre>
+          <div class="callout">
+            <strong>Why return a row total</strong>
+            <code>load_raw</code> returning 3,364 gives the run report a number that should move when the export changes. A pipeline that reports "success" without a row count cannot tell you it loaded an empty file.
+          </div>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>The quality gate</h2></div>
+          <p>Checks are data, not code: a tuple of name, SQL that returns one number, a tolerance and whether the check can block the run. Add this below the stage functions.</p>
+          <pre data-lang="python"><code># name, SQL returning one number, tolerance, blocking
+CHECKS = (
+    ("scan ids are unique",
+     "SELECT COUNT(*) - COUNT(DISTINCT scan_id) FROM stg_scans", 0, True),
+    ("every booked protocol exists",
+     """SELECT COUNT(*) FROM stg_scans s
+        LEFT JOIN stg_protocols p USING (protocol_id)
+        WHERE p.protocol_id IS NULL""", 0, True),
+    ("protocol shares sum to 1",
+     "SELECT ABS(SUM(share_of_volume) - 1) FROM mart_protocol_performance", 0.001, True),
+    ("unreported scans under 10%",
+     """SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE r.scan_id IS NULL) / COUNT(*), 1)
+        FROM stg_scans s LEFT JOIN stg_reports r USING (scan_id)
+        WHERE s.status = 'completed'""", 10, False),
+)
+
+
+def run_checks(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    results = []
+    for name, sql, tolerance, blocking in CHECKS:
+        value = float(con.execute(sql).fetchone()[0] or 0)
+        passed = value &lt;= tolerance
+        results.append(
+            {
+                "check": name,
+                "value": round(value, 3),
+                "tolerance": tolerance,
+                "blocking": blocking,
+                "passed": passed,
+            }
+        )
+        state = "PASS" if passed else "FAIL"
+        log(f"check {state}: {name} ({value} vs {tolerance})")
+    return results</code></pre>
+          <p>The blocking flag is the design decision that matters. <code>scan_id</code> uniqueness and referential integrity are contracts: if they break, the marts are wrong and the run must stop. The unreported-scan percentage is a monitor: 6.7% today, drifting upward over months, and a hard failure would wake someone up for a report that is simply late.</p>
+          <div class="callout callout-note">
+            <strong>Tolerances, not equality</strong>
+            "Protocol shares sum to 1" uses a 0.001 tolerance because floating point sums land at <code>3.33e-16</code> off. A check written as <code>= 0</code> against a float is a check that fails randomly, and then gets disabled — which is worse than not having it.
+          </div>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Write the report</h2></div>
+          <p>Two artifacts, both generated: a Markdown report a human reads and a JSON file a machine reads. Add the reporting function.</p>
+          <pre data-lang="python"><code>def write_report(results: list[dict], rows_loaded: int, seconds: float) -> None:
+    REPORTS.mkdir(exist_ok=True)
+    lines = [
+        "# Pipeline quality report",
+        "",
+        f"- Run at: {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}",
+        f"- Raw rows loaded: {rows_loaded}",
+        f"- Duration: {seconds:.1f}s",
+        "",
+        "| Check | Value | Tolerance | Blocking | Status |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for result in results:
+        status = "pass" if result["passed"] else "fail"
+        lines.append(
+            f"| {result['check']} | {result['value']} | {result['tolerance']} "
+            f"| {result['blocking']} | {status} |"
+        )
+    (REPORTS / "quality_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (REPORTS / "latest_run.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+    log(f"wrote {REPORTS / 'quality_report.md'}")</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            After a run, <code>reports/quality_report.md</code> exists with a four-row table and <code>reports/latest_run.json</code> parses with <code>python -m json.tool reports/latest_run.json</code>.
+          </div>
+          <p>Writing the report before deciding the exit code is deliberate: a failed run is exactly when you need the report, so the artifact is produced whether the gate passes or not.</p>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>Record every run</h2></div>
+          <p>A run history table turns "did last night work?" into one query. Append to it; never replace it.</p>
+          <pre data-lang="python"><code>        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pipeline_runs (
+                run_at TIMESTAMP,
+                rows_loaded INTEGER,
+                checks_passed INTEGER,
+                status VARCHAR
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO pipeline_runs
+            SELECT
+              CAST(? AS TIMESTAMP) AS run_at,
+              CAST(? AS INTEGER) AS rows_loaded,
+              CAST(? AS INTEGER) AS checks_passed,
+              CAST(? AS VARCHAR) AS status
+            """,
+            [
+                datetime.now(timezone.utc).replace(tzinfo=None),
+                rows_loaded,
+                sum(1 for result in results if result["passed"]),
+                "failed" if blocked else "succeeded",
+            ],
+        )</code></pre>
+          <div class="callout callout-warn">
+            <strong>Two DuckDB details</strong>
+            <code>CREATE OR REPLACE TABLE pipeline_runs</code> would erase the history you are trying to build; use <code>IF NOT EXISTS</code> and <code>INSERT</code>. And DuckDB does not accept typed column lists on a <code>VALUES</code> alias, so <code>SELECT CAST(? AS TIMESTAMP) ...</code> is the portable way to insert typed parameters.
+          </div>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Run it and read it</h2></div>
+          <p>Finish <code>run.py</code> with <code>main()</code>, which wires the stages together and owns the exit code:</p>
+          <pre data-lang="python"><code>def main() -&gt; int:
+    started = time.perf_counter()
+    con = duckdb.connect(str(WAREHOUSE))
+
+    rows_loaded = load_raw(con)
+    build(con)
+    results = run_checks(con)
+
+    counts = {
+        mart: con.execute(f"SELECT COUNT(*) FROM {mart}").fetchone()[0]
+        for mart in MARTS
+    }
+    log(f"mart rows: {counts}")
+
+    blocked = [r for r in results if r["blocking"] and not r["passed"]]
+    seconds = time.perf_counter() - started
+    write_report(results, rows_loaded, seconds)
+
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pipeline_runs (
+            run_at TIMESTAMP,
+            rows_loaded INTEGER,
+            checks_passed INTEGER,
+            status VARCHAR
+        )
+        """
+    )
+    con.execute(
+        """
+        INSERT INTO pipeline_runs
+        SELECT
+          CAST(? AS TIMESTAMP) AS run_at,
+          CAST(? AS INTEGER) AS rows_loaded,
+          CAST(? AS INTEGER) AS checks_passed,
+          CAST(? AS VARCHAR) AS status
+        """,
+        [
+            datetime.now(timezone.utc).replace(tzinfo=None),
+            rows_loaded,
+            sum(1 for result in results if result["passed"]),
+            "failed" if blocked else "succeeded",
+        ],
+    )
+
+    log(f"finished in {seconds:.1f}s")
+    if blocked:
+        log(f"blocking checks failed: {[r['check'] for r in blocked]}")
+        return 1
+    log("all blocking checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())</code></pre>
+          <pre data-lang="bash"><code>python pipeline/run.py
+echo "exit=$?"</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Six <code>loaded raw_*</code> lines (3,364 rows in total), nine <code>ran ...</code> lines, four <code>PASS</code> checks, <code>mart rows: {'mart_daily_site_volume': 741, 'mart_protocol_performance': 15, 'mart_report_turnaround': 6, 'mart_scanner_utilisation': 8}</code>, and <code>exit=0</code> in about half a second.
+          </div>
+          <p>Run it twice. The mart counts do not change and <code>pipeline_runs</code> gains a second row: the data layer is idempotent, the history is append-only. Those are different properties and both are on purpose.</p>
+          <pre data-lang="sql"><code>SELECT * FROM pipeline_runs ORDER BY run_at;</code></pre>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Fail on purpose</h2></div>
+          <p>An untested failure path is not a failure path. Rename one CSV and run again:</p>
+          <pre data-lang="bash"><code>mv data/scans.csv data/scans.csv.bak
+python pipeline/run.py
+echo "exit=$?"
+mv data/scans.csv.bak data/scans.csv</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The run stops during the load with <code>_duckdb.IOException: IO Error: No files found that match the pattern ".../data/scans.csv"</code> and <code>exit=1</code>. Restore the file and confirm a clean run returns to <code>exit=0</code>.
+          </div>
+          <p>Two more failures worth trying, because each teaches a different lesson. Set the tolerance of "scan ids are unique" to <code>-1</code> to watch a blocking check stop the run after the marts are built, with <code>blocking checks failed: ['scan ids are unique']</code>. Then set the unreported threshold to <code>1</code> and notice that the run still exits 0: monitoring checks fail the report, not the pipeline.</p>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Schedule it in GitHub Actions</h2></div>
+          <p>Create <code>.github/workflows/pipeline.yml</code>. The workflow installs dependencies, runs the same command you ran locally, and uploads the report even when the gate fails.</p>
+          <pre data-lang="yaml"><code>name: mri-pipeline
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run pipeline
+        run: python pipeline/run.py
+      - name: Upload quality report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-report
+          path: reports/</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Push, then open the Actions tab, select <strong>mri-pipeline</strong> and use <strong>Run workflow</strong> to trigger it manually. The run goes green, and the run page has a <code>quality-report</code> artifact you can download.
+          </div>
+          <p>Four facts about scheduled workflows that catch everyone once. Times are UTC, so <code>0 6 * * *</code> is 06:00 UTC. Schedules only run on the default branch. GitHub disables scheduled workflows in repositories with no activity for 60 days. And a scheduled run can be delayed by several minutes at busy times, so never build a pipeline that must start at an exact second.</p>
+          <p>Because the pipeline exits non-zero when a blocking check fails, the workflow fails, and GitHub emails the repository owner by default. That is the whole alerting story for a portfolio project, and it is enough.</p>
+        </section>
+
+        <section class="step" id="step-9">
+          <div class="step-head"><span class="step-num">09</span><h2>Write the README and commit</h2></div>
+          <pre data-lang="markdown"><code># MRI Ops 07 — Orchestrated pipeline
+
+One command, four stages, a data-quality gate and a run history.
+
+    python pipeline/run.py
+
+## Stages
+
+1. **Load** — six CSVs into `raw_*` tables as text (3,364 rows).
+2. **Build** — nine SQL files: five staging views, four marts.
+3. **Check** — four checks; three block the run, one monitors.
+4. **Report** — `reports/quality_report.md` and `reports/latest_run.json`.
+
+## The gate
+
+| Check | Tolerance | Blocking |
+| --- | --- | --- |
+| scan ids are unique | 0 | yes |
+| every booked protocol exists | 0 | yes |
+| protocol shares sum to 1 | 0.001 | yes |
+| unreported scans under 10% | 10% | no |
+
+A clean run exits 0 in about 0.5 seconds and records a row in `pipeline_runs`.
+A missing CSV exits 1 after the load stage; a failed blocking check exits 1
+after the marts are built, with the report still written.
+
+## Schedule
+
+`.github/workflows/pipeline.yml` runs daily at 06:00 UTC and on demand. The
+quality report is uploaded as a workflow artifact with `if: always()`, so a
+failed run still leaves evidence.
+
+## Limitation
+
+Every run reloads all six files. That is idempotent but not incremental; at
+scale the load stage would read only new files, and the marts would merge on a
+date key instead of being replaced. The gate would not change at all, which is
+the point of separating checks from transformations.</code></pre>
+          <pre data-lang="bash"><code>printf '.venv/\n__pycache__/\n*.duckdb\nreports/\n' &gt; .gitignore
+
+git add .
+git commit -m "Add an orchestrated pipeline with a data-quality gate"
+git branch -M main
+git remote add origin https://github.com/YOUR-NAME/mri-ops-07-orchestration.git
+git push -u origin main</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The repository has <code>pipeline/run.py</code>, <code>pipeline/sql/</code>, <code>requirements.txt</code>, the workflow file and a README that describes both the clean path and the two failure paths.
+          </div>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>Incremental load.</strong> Add a <code>watermark</code> table holding the newest loaded scan date, and load only rows after it. The marts then need a merge step; explain which mart can stay a full rebuild and which cannot.</li>
+            <li><strong>Partial failure handling.</strong> Wrap each stage so a failure writes <code>status='failed'</code> and the failing stage name into <code>pipeline_runs</code> before exiting. On-call engineers care about where, not just whether.</li>
+            <li><strong>Retries with backoff.</strong> Retry the load stage twice on <code>IOException</code>. A transient file lock is the most common failure in real pipelines and the least interesting to be paged for.</li>
+            <li><strong>A second schedule.</strong> Run the gate hourly but rebuild marts nightly, so a stale mart cannot hide a broken source file.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Where this leads</strong>
+            Project 08 consumes the marts this pipeline produces and publishes them as a dashboard, which is where the work becomes visible outside the repository.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="dbt-mri-warehouse.html">
+        <span class="pager-label">Previous</span>
+        Project 06 · Model the warehouse with dbt
+      </a>
+      <a class="pager-next" href="portfolio-dashboard.html">
+        <span class="pager-label">Next</span>
+        Project 08 · Publish the dashboard and case study
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="portfolio-dashboard.html">Project 08</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

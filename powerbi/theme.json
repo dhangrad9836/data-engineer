@@ -1,0 +1,38 @@
+{
+  "name": "MRI Ops Lab",
+  "dataColors": [
+    "#5eead4",
+    "#7dd3fc",
+    "#fbbf24",
+    "#a78bfa",
+    "#f87171",
+    "#34d399",
+    "#93c5fd",
+    "#fcd34d"
+  ],
+  "background": "#0e181d",
+  "foreground": "#e6f1f4",
+  "tableAccent": "#5eead4",
+  "textClasses": {
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 14,
+      "color": "#e6f1f4"
+    },
+    "callout": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 34,
+      "color": "#5eead4"
+    },
+    "header": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 12,
+      "color": "#94abb4"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 10,
+      "color": "#94abb4"
+    }
+  }
+}

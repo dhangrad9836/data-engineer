@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project 08 — Publish the dashboard and case study — MRI Ops Lab</title>
+  <meta name="description" content="Project 08: query the warehouse marts, render a static MRI operations dashboard with Python, publish it on GitHub Pages and write the case study that turns numbers into recommendations.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.6">
+          <circle cx="12" cy="12" r="9.4" opacity=".85"/>
+          <circle cx="12" cy="12" r="5.4" stroke="#7dd3fc" opacity=".7"/>
+          <circle cx="12" cy="12" r="1.4" fill="#5eead4" stroke="none"/>
+        </svg>
+      </span>
+      MRI Ops Lab
+    </a>
+    <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav" aria-label="Open navigation">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+      </svg>
+    </button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path" aria-current="page">Projects</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a href="../index.html">MRI Ops Lab</a><span>/</span> Projects<span>/</span> 08
+    </nav>
+
+    <header class="page-head">
+      <p class="eyebrow">Project 08 · Capstone</p>
+      <h1>Publish the dashboard and case study</h1>
+      <p>Seven projects produced SQL, a cleaning script, a warehouse, dbt models and a scheduled pipeline. None of it is visible yet. This project turns the marts into a public operations dashboard, publishes it on GitHub Pages, and writes the case study that tells a reader what the numbers mean and what should change.</p>
+      <div class="meta-row">
+        <span class="tag tag-warn">Advanced</span>
+        <span class="tag">4–6 hours</span>
+        <span class="tag">Python</span>
+        <span class="tag">DuckDB</span>
+        <span class="tag">GitHub Pages</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="aside">
+        <h2>On this page</h2>
+        <ol>
+          <li><a href="#brief">The brief</a></li>
+          <li><a href="#step-1">1. Add to the pipeline repo</a></li>
+          <li><a href="#step-2">2. Query the marts</a></li>
+          <li><a href="#step-3">3. The dashboard script</a></li>
+          <li><a href="#step-4">4. Run and inspect</a></li>
+          <li><a href="#step-5">5. Publish on Pages</a></li>
+          <li><a href="#step-6">6. Write the case study</a></li>
+          <li><a href="#step-7">7. Finish the portfolio</a></li>
+          <li><a href="#step-8">8. Commit</a></li>
+          <li><a href="#stretch">Stretch goals</a></li>
+        </ol>
+        <div class="aside-note">
+          <strong>Before you start</strong>
+          Finish <a href="pipeline-orchestration.html">project 07</a>. This capstone adds a folder to that repository, so the dashboard is rebuilt from the same warehouse the pipeline produces.
+        </div>
+      </aside>
+
+      <div class="prose">
+        <section class="step" id="brief">
+          <div class="step-head"><span class="step-num">00</span><h2>The brief</h2></div>
+          <p><strong>What you build:</strong> <code>dashboard/build_dashboard.py</code>, which queries the marts and writes a self-contained <code>site/index.html</code>; a Pages workflow that rebuilds it on every push; and a case study README with findings and recommendations.</p>
+          <p><strong>What you learn:</strong></p>
+          <ul class="checklist">
+            <li>Separate data queries from presentation so a dashboard is a build artefact, not hand-edited HTML.</li>
+            <li>Design a page around three questions: how much, where, and how fast.</li>
+            <li>Publish a static site from GitHub Actions, including the permissions and Pages settings involved.</li>
+            <li>Write a case study that states findings, recommendations and limitations without overclaiming.</li>
+          </ul>
+          <p><strong>The question you answer in the README:</strong> "Given one year of MRI operations data, what should this network change first, and how would anyone know it worked?"</p>
+          <div class="callout callout-note">
+            <strong>No dashboard library</strong>
+            Everything here is DuckDB plus Python string building and CSS. It keeps the project dependency-free, makes the numbers auditable in the script, and publishes as a single HTML file with no JavaScript runtime.
+          </div>
+        </section>
+
+        <section class="step" id="step-1">
+          <div class="step-head"><span class="step-num">01</span><h2>Add the dashboard to the pipeline repository</h2></div>
+          <p>Work in your project 07 repository. It already has the SQL, the runner and the warehouse, which is exactly what a dashboard build needs.</p>
+          <pre data-lang="bash"><code>mkdir dashboard site
+# site/index.html is generated; add it to .gitignore or commit it, but never edit it
+
+python -m pip install duckdb</code></pre>
+          <p>Decide one thing now: the dashboard reads <code>stg_scans</code>, <code>stg_scanners</code>, <code>stg_reports</code> and the four <code>mart_*</code> tables. That means <code>python pipeline/run.py</code> must run before the dashboard in CI, and a local build without a warehouse fails loudly. Both are good properties.</p>
+        </section>
+
+        <section class="step" id="step-2">
+          <div class="step-head"><span class="step-num">02</span><h2>Query the marts</h2></div>
+          <p>Every number on the page comes from the warehouse, not from constants in the script. The five headline figures come from one query:</p>
+          <pre data-lang="sql"><code>SELECT
+  (SELECT COUNT(*) FROM stg_scans WHERE status = 'completed'),
+  (SELECT COUNT(*) FROM stg_scans),
+  (SELECT COUNT(*) FROM stg_scans s
+     LEFT JOIN stg_reports r USING (scan_id)
+    WHERE s.status = 'completed' AND r.scan_id IS NULL),
+  (SELECT ROUND(MEDIAN(date_diff('minute', started_at, ended_at)), 1)
+     FROM stg_scans
+    WHERE status = 'completed' AND ended_at > started_at),
+  (SELECT ROUND(MEDIAN(date_diff('minute', s.ended_at, r.reported_at)) / 60.0, 1)
+     FROM stg_scans s JOIN stg_reports r USING (scan_id)
+    WHERE s.ended_at > s.started_at),
+  (SELECT ROUND(SUM(occupied_hours), 1) FROM mart_scanner_utilisation);</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>1564, 1788, 105, 38.0, 2.3, 1028.7</code>. Completed scans, bookings, unreported scans, median scan minutes, median report hours and total scanner hours.
+          </div>
+          <p>Then four smaller queries feed the charts: completed scans per month, volume by site (with <code>LEFT JOIN</code> so the 10 unassigned scans appear), the top eight protocols from <code>mart_protocol_performance</code>, turnaround by region and no-shows by site. Each one is a sentence you could defend in a review: site volume is <code>763 / 399 / 392 / 10</code>, and the monthly series runs from 130 in January to 143 in December.</p>
+        </section>
+
+        <section class="step" id="step-3">
+          <div class="step-head"><span class="step-num">03</span><h2>The dashboard script</h2></div>
+          <p>Create <code>dashboard/build_dashboard.py</code>. It is one file with three helpers and a template, and it writes <code>site/index.html</code> as a self-contained page.</p>
+          <pre data-lang="python"><code>&quot;&quot;&quot;Render a static MRI operations dashboard from the warehouse marts.&quot;&quot;&quot;
+from __future__ import annotations
+
+import html
+from datetime import datetime, timezone
+from pathlib import Path
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+WAREHOUSE = ROOT / &quot;warehouse.duckdb&quot;
+OUTPUT = ROOT / &quot;site&quot; / &quot;index.html&quot;
+
+
+def bars(rows, suffix: str = &quot;&quot;) -&gt; str:
+    &quot;&quot;&quot;Rows of (label, value) turned into a list of horizontal bars.&quot;&quot;&quot;
+    widest = max(value for _, value in rows) or 1
+    items = []
+    for label, value in rows:
+        width = 100 * value / widest
+        items.append(
+            &quot;&lt;li&gt;&quot;
+            f&#x27;&lt;span class=&quot;bar-label&quot;&gt;{html.escape(str(label))}&lt;/span&gt;&#x27;
+            f&#x27;&lt;span class=&quot;bar-track&quot;&gt;&lt;span class=&quot;bar&quot; style=&quot;width:{width:.1f}%&quot;&gt;&lt;/span&gt;&lt;/span&gt;&#x27;
+            f&#x27;&lt;span class=&quot;bar-value&quot;&gt;{value}{suffix}&lt;/span&gt;&#x27;
+            &quot;&lt;/li&gt;&quot;
+        )
+    return &quot;\n&quot;.join(items)
+
+
+def kpi(value, label: str, note: str = &quot;&quot;) -&gt; str:
+    return (
+        &#x27;&lt;div class=&quot;kpi&quot;&gt;&#x27;
+        f&#x27;&lt;span class=&quot;kpi-value&quot;&gt;{value}&lt;/span&gt;&#x27;
+        f&#x27;&lt;span class=&quot;kpi-label&quot;&gt;{html.escape(label)}&lt;/span&gt;&#x27;
+        f&#x27;&lt;span class=&quot;kpi-note&quot;&gt;{html.escape(note)}&lt;/span&gt;&#x27;
+        &quot;&lt;/div&gt;&quot;
+    )
+
+
+def table(headers, rows) -&gt; str:
+    head = &quot;&quot;.join(f&quot;&lt;th&gt;{html.escape(h)}&lt;/th&gt;&quot; for h in headers)
+    body = &quot;\n&quot;.join(
+        &quot;&lt;tr&gt;&quot; + &quot;&quot;.join(f&quot;&lt;td&gt;{html.escape(str(cell))}&lt;/td&gt;&quot; for cell in row) + &quot;&lt;/tr&gt;&quot;
+        for row in rows
+    )
+    return f&quot;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;{head}&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;{body}&lt;/tbody&gt;&lt;/table&gt;&quot;
+
+
+def main() -&gt; None:
+    con = duckdb.connect(str(WAREHOUSE))
+
+    kpis = con.execute(
+        &quot;&quot;&quot;
+        SELECT
+          (SELECT COUNT(*) FROM stg_scans WHERE status = &#x27;completed&#x27;),
+          (SELECT COUNT(*) FROM stg_scans),
+          (SELECT COUNT(*) FROM stg_scans s
+             LEFT JOIN stg_reports r USING (scan_id)
+            WHERE s.status = &#x27;completed&#x27; AND r.scan_id IS NULL),
+          (SELECT ROUND(MEDIAN(date_diff(&#x27;minute&#x27;, started_at, ended_at)), 1)
+             FROM stg_scans
+            WHERE status = &#x27;completed&#x27; AND ended_at &gt; started_at),
+          (SELECT ROUND(MEDIAN(date_diff(&#x27;minute&#x27;, s.ended_at, r.reported_at)) / 60.0, 1)
+             FROM stg_scans s JOIN stg_reports r USING (scan_id)
+            WHERE s.ended_at &gt; s.started_at),
+          (SELECT ROUND(SUM(occupied_hours), 1) FROM mart_scanner_utilisation)
+        &quot;&quot;&quot;
+    ).fetchone()
+    completed, bookings, unreported, median_duration, median_turnaround_h, occupied_hours = kpis
+
+    monthly = con.execute(
+        &quot;&quot;&quot;
+        SELECT date_trunc(&#x27;month&#x27;, started_at) AS month, COUNT(*) AS scans
+        FROM stg_scans
+        WHERE status = &#x27;completed&#x27; AND started_at IS NOT NULL
+        GROUP BY 1 ORDER BY 1
+        &quot;&quot;&quot;
+    ).fetchall()
+
+    sites = con.execute(
+        &quot;&quot;&quot;
+        SELECT COALESCE(sc.site, &#x27;unassigned&#x27;) AS site, COUNT(*) AS scans
+        FROM stg_scans s
+        LEFT JOIN stg_scanners sc USING (scanner_id)
+        WHERE s.status = &#x27;completed&#x27;
+        GROUP BY 1 ORDER BY 2 DESC
+        &quot;&quot;&quot;
+    ).fetchall()
+
+    protocols = con.execute(
+        &quot;&quot;&quot;
+        SELECT protocol_name, completed_scans
+        FROM mart_protocol_performance
+        ORDER BY completed_scans DESC
+        LIMIT 8
+        &quot;&quot;&quot;
+    ).fetchall()
+
+    turnaround = con.execute(
+        &quot;&quot;&quot;
+        SELECT body_region, reports, median_turnaround_minutes, avg_turnaround_minutes
+        FROM mart_report_turnaround
+        ORDER BY median_turnaround_minutes DESC
+        &quot;&quot;&quot;
+    ).fetchall()
+
+    no_shows = con.execute(
+        &quot;&quot;&quot;
+        SELECT sc.site,
+               COUNT(*) AS bookings,
+               COUNT(*) FILTER (WHERE s.status = &#x27;no_show&#x27;) AS no_shows,
+               ROUND(100.0 * COUNT(*) FILTER (WHERE s.status = &#x27;no_show&#x27;) / COUNT(*), 1) AS pct
+        FROM stg_scans s JOIN stg_scanners sc USING (scanner_id)
+        GROUP BY 1 ORDER BY pct DESC
+        &quot;&quot;&quot;
+    ).fetchall()
+
+    monthly_bars = [(f&quot;{month:%b}&quot;, scans) for month, scans in monthly]
+    generated = datetime.now(timezone.utc).strftime(&quot;%d %b %Y, %H:%M UTC&quot;)
+
+    page = f&quot;&quot;&quot;&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;color-scheme&quot; content=&quot;dark&quot;&gt;
+&lt;title&gt;MRI Operations — 2025 dashboard&lt;/title&gt;
+&lt;style&gt;
+:root {{
+  --bg:#070c0f; --panel:#0e181d; --line:#1d3138; --text:#e6f1f4;
+  --muted:#94abb4; --accent:#5eead4; --accent-2:#7dd3fc;
+  --font: ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, Roboto, Arial, sans-serif;
+}}
+* {{ box-sizing: border-box; }}
+body {{ margin:0; background: var(--bg); color: var(--text); font-family: var(--font); line-height:1.6; }}
+.wrap {{ max-width: 1080px; margin: 0 auto; padding: 0 24px; }}
+header {{ padding: 56px 0 24px; border-bottom: 1px solid var(--line); }}
+.eyebrow {{ font-size: .75rem; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin:0 0 10px; }}
+h1 {{ margin: 0 0 8px; font-size: clamp(1.8rem, 4vw, 2.6rem); letter-spacing: -.02em; }}
+header p {{ margin:0; color: var(--muted); max-width: 62ch; }}
+.kpis {{ display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:28px 0 8px; }}
+.kpi {{ border:1px solid var(--line); border-radius:12px; padding:16px; background:var(--panel); }}
+.kpi-value {{ display:block; font-size:1.6rem; font-weight:650; }}
+.kpi-label {{ display:block; font-size:.85rem; color:var(--text); }}
+.kpi-note {{ display:block; font-size:.75rem; color:var(--muted); margin-top:2px; }}
+section {{ padding:32px 0; border-bottom:1px solid var(--line); }}
+h2 {{ font-size:1.15rem; margin:0 0 4px; }}
+.section-note {{ margin:0 0 18px; color:var(--muted); font-size:.88rem; }}
+.bars {{ list-style:none; margin:0; padding:0; display:grid; gap:8px; }}
+.bars li {{ display:grid; grid-template-columns: 150px 1fr 60px; gap:12px; align-items:center; font-size:.85rem; }}
+.bar-label {{ color:var(--muted); }}
+.bar-track {{ display:block; height:10px; background:#10202a; border-radius:999px; overflow:hidden; }}
+.bar {{ display:block; height:100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }}
+.bar-value {{ text-align:right; font-variant-numeric: tabular-nums; }}
+table {{ width:100%; border-collapse:collapse; font-size:.86rem; }}
+th, td {{ text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); }}
+th {{ font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:500; }}
+footer {{ padding:28px 0 48px; color:var(--muted); font-size:.82rem; }}
+.grid2 {{ display:grid; grid-template-columns: 1fr 1fr; gap:28px; }}
+@media (max-width: 760px) {{
+  .grid2 {{ grid-template-columns: 1fr; }}
+  .bars li {{ grid-template-columns: 110px 1fr 52px; }}
+}}
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div class=&quot;wrap&quot;&gt;
+  &lt;header&gt;
+    &lt;p class=&quot;eyebrow&quot;&gt;Northgate Imaging Network · synthetic data&lt;/p&gt;
+    &lt;h1&gt;MRI operations, 2025&lt;/h1&gt;
+    &lt;p&gt;A year of bookings, scans, reporting and scanner downtime across three sites and eight scanners. Built from the DuckDB warehouse marts.&lt;/p&gt;
+    &lt;div class=&quot;kpis&quot;&gt;
+      {kpi(f&quot;{completed:,}&quot;, &quot;completed scans&quot;, f&quot;of {bookings:,} bookings&quot;)}
+      {kpi(f&quot;{unreported}&quot;, &quot;awaiting a report&quot;, &quot;completed, no report row&quot;)}
+      {kpi(f&quot;{median_duration}&quot;, &quot;median scan minutes&quot;, &quot;completed exams&quot;)}
+      {kpi(f&quot;{median_turnaround_h}&quot;, &quot;median report hours&quot;, &quot;scan end to signed&quot;)}
+      {kpi(f&quot;{occupied_hours:,.1f}&quot;, &quot;scanner hours&quot;, &quot;8 scanners, 12 months&quot;)}
+    &lt;/div&gt;
+  &lt;/header&gt;
+
+  &lt;section&gt;
+    &lt;h2&gt;Completed scans by month&lt;/h2&gt;
+    &lt;p class=&quot;section-note&quot;&gt;Flat across the year: the service is not growing or shrinking.&lt;/p&gt;
+    &lt;ul class=&quot;bars&quot;&gt;
+      {bars(monthly_bars)}
+    &lt;/ul&gt;
+  &lt;/section&gt;
+
+  &lt;section&gt;
+    &lt;div class=&quot;grid2&quot;&gt;
+      &lt;div&gt;
+        &lt;h2&gt;Volume by site&lt;/h2&gt;
+        &lt;p class=&quot;section-note&quot;&gt;Northgate runs roughly twice the volume of each other site.&lt;/p&gt;
+        &lt;ul class=&quot;bars&quot;&gt;
+          {bars(sites)}
+        &lt;/ul&gt;
+      &lt;/div&gt;
+      &lt;div&gt;
+        &lt;h2&gt;Busiest protocols&lt;/h2&gt;
+        &lt;p class=&quot;section-note&quot;&gt;Top eight by completed scans.&lt;/p&gt;
+        &lt;ul class=&quot;bars&quot;&gt;
+          {bars(protocols)}
+        &lt;/ul&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;section&gt;
+    &lt;h2&gt;Report turnaround by body region&lt;/h2&gt;
+    &lt;p class=&quot;section-note&quot;&gt;Median and mean in minutes; the gap is the reporting tail.&lt;/p&gt;
+    {table([&quot;Body region&quot;, &quot;Reports&quot;, &quot;Median min&quot;, &quot;Mean min&quot;], turnaround)}
+  &lt;/section&gt;
+
+  &lt;section&gt;
+    &lt;h2&gt;No-shows by site&lt;/h2&gt;
+    &lt;p class=&quot;section-note&quot;&gt;Percentage of all bookings, including cancelled exams.&lt;/p&gt;
+    {table([&quot;Site&quot;, &quot;Bookings&quot;, &quot;No-shows&quot;, &quot;No-show %&quot;], no_shows)}
+  &lt;/section&gt;
+
+  &lt;footer&gt;
+    Generated {generated} from &lt;code&gt;warehouse.duckdb&lt;/code&gt;. Synthetic data: no real
+    patients, scanners or staff. Built with DuckDB and a Python script, no dashboard service.
+  &lt;/footer&gt;
+&lt;/div&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+&quot;&quot;&quot;
+
+    OUTPUT.parent.mkdir(exist_ok=True)
+    OUTPUT.write_text(page, encoding=&quot;utf-8&quot;)
+    print(f&quot;wrote {OUTPUT}&quot;)
+    print(
+        f&quot;KPIs: {completed} completed, {unreported} unreported, {median_duration} min, &quot;
+        f&quot;{median_turnaround_h} h, {occupied_hours} h&quot;
+    )
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            <code>python dashboard/build_dashboard.py</code> prints <code>KPIs: 1564 completed, 105 unreported, 38.0 min, 2.3 h, 1028.7 h</code> and writes <code>site/index.html</code>.
+          </div>
+        </section>
+
+        <section class="step" id="step-4">
+          <div class="step-head"><span class="step-num">04</span><h2>Run and inspect it</h2></div>
+          <p>Run the pipeline first, then the dashboard, then look at the page in a browser:</p>
+          <pre data-lang="bash"><code>python pipeline/run.py
+python dashboard/build_dashboard.py
+python -m http.server 8000 --directory site</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The page shows five KPI cards, twelve monthly bars, site and protocol bars, a six-row turnaround table and a three-row no-show table. Footer text says the data is synthetic.
+          </div>
+          <p>Inspect the page with the same suspicion you would apply to someone else's. Do the bars scale sensibly? Does the site chart include the 10 unassigned scans? Is every number traceable to a query in the script? A dashboard that cannot be audited is a poster, not a data product.</p>
+          <div class="callout callout-warn">
+            <strong>Two rules before publishing</strong>
+            Never hand-edit <code>site/index.html</code>: the next build overwrites it. And do not publish real patient data on Pages, ever. This dataset is synthetic, which is why the page is safe to share.
+          </div>
+        </section>
+
+        <section class="step" id="step-5">
+          <div class="step-head"><span class="step-num">05</span><h2>Publish on GitHub Pages</h2></div>
+          <p>Create <code>.github/workflows/pages.yml</code>. The build job runs the pipeline, renders the dashboard and uploads <code>site/</code>; the deploy job publishes it.</p>
+          <pre data-lang="yaml"><code>name: publish-dashboard
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run pipeline
+        run: python pipeline/run.py
+      - name: Build dashboard
+        run: python dashboard/build_dashboard.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4</code></pre>
+          <p>Then set the source in the repository: <strong>Settings → Pages → Build and deployment → Source: GitHub Actions</strong>. Do not choose "Deploy from a branch": a branch deploy would publish the repository root, not the generated <code>site/</code> folder.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The workflow goes green, and the Pages URL serves the dashboard. The URL is <code>https://YOUR-NAME.github.io/mri-ops-07-orchestration/</code> for a project repository, or <code>https://YOUR-NAME.github.io/</code> if you named the repository <code>YOUR-NAME.github.io</code>.
+          </div>
+          <p>If the deploy fails with a permissions error, check <code>pages: write</code> and <code>id-token: write</code> — both are required by the Pages actions. If the page loads but is blank, open the artifact: it must contain <code>index.html</code> at its root, not inside a nested <code>site/</code> folder.</p>
+        </section>
+
+        <section class="step" id="step-6">
+          <div class="step-head"><span class="step-num">06</span><h2>Write the case study</h2></div>
+          <p>The dashboard shows what happened. The README must say what it means. Put this at the top of the repository's <code>README.md</code>, above the technical sections:</p>
+          <pre data-lang="markdown"><code># MRI operations, 2025: where the capacity actually is
+
+A year of bookings for a three-site MRI network (8 scanners, 1,788 bookings,
+1,564 completed exams), modelled in DuckDB, tested with dbt and published as a
+dashboard.
+
+**Dashboard:** https://YOUR-NAME.github.io/mri-ops-07-orchestration/
+
+## The question
+
+The network wants to know where to spend its next improvement budget. I looked
+at volume, protocol mix, scanner utilisation, reporting turnaround and no-shows.
+
+## Findings
+
+1. **The service is flat, not growing.** Completed scans move between 120 and
+   143 a month, with December the peak (143) and November the low (120). There
+   is no growth trend to justify new capacity.
+2. **Volume is concentrated at one site.** Northgate completed 763 scans,
+   Riverside 399 and Eastbrook 392; 10 completed scans have no scanner
+   recorded. Any per-site average mixes a site operating at twice the volume.
+3. **Utilisation is balanced but low.** The eight scanners ran between 122.4
+   and 134.7 occupied hours each in the year, about 1,029 hours in total —
+   roughly 2.5 hours a week per scanner. The network is not machine-constrained.
+4. **The protocol mix is narrow.** MRI Brain (standard) alone is 20.6% of
+   completed scans (320), and the top three protocols are 47.2%. A change to
+   the brain protocol has more leverage than a change anywhere else.
+5. **Reporting has a tail.** Median turnaround is 138 minutes for Neuro and
+   Spine, up to 159 for Vascular, but means are 40 to 90 minutes higher. A
+   small number of reports account for most of the delay, and 105 completed
+   scans (6.7%) have no report at all.
+6. **No-shows vary by site.** 6.2% at Northgate, 5.8% at Eastbrook, 4.9% at
+   Riverside — small differences on 1,788 bookings, but Northgate has the most
+   absolute lost slots (55).
+
+## Recommendations
+
+1. **Clear the reporting backlog before adding scanners.** 105 unreported
+   exams is a workflow problem, not a capacity problem, and it is the cheapest
+   improvement to measure.
+2. **Fix the 35-to-37 minute gap on the brain protocol.** 320 scans at two
+   extra minutes is about 11 scanner hours a year, plus downstream delays. Either
+   book 37 minutes or study why the protocol overruns.
+3. **Pilot reminders at Northgate.** It has the highest no-show rate and the
+   most bookings, so a reminder programme has the largest absolute effect there.
+4. **Add a report-age alert at 24 hours.** Five reports in 2025 were signed more
+   than a day after the scan; the tail is where the patient experience is worst.
+
+## Limitations
+
+The dataset is synthetic and has no clinical outcomes, so nothing here is
+clinical advice. Reporting turnaround is measured from scan end to signed
+report and excludes the 105 unreported exams, which hides the worst cases
+rather than counting them as zero.</code></pre>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            Every number in the case study appears in the dashboard or in one of your project 02 to 07 results. No number is invented for the README.
+          </div>
+          <p>This section is what separates a portfolio project from a tutorial follow-along. Anyone can produce a bar chart; far fewer can say which of six findings should change a budget, and why the second one is cheaper than the first.</p>
+        </section>
+
+        <section class="step" id="step-7">
+          <div class="step-head"><span class="step-num">07</span><h2>Finish the portfolio</h2></div>
+          <p>Eight repositories with good READMEs still read as eight unrelated exercises unless you tie them together. Spend twenty minutes on the presentation layer:</p>
+          <ul class="checklist">
+            <li><strong>A profile README.</strong> Create a repository named exactly your GitHub username and write four lines: what you do, the MRI Ops Lab path, the dashboard link and the SQL/Python/dbt stack you used.</li>
+            <li><strong>Pin the best four.</strong> On your profile, pin 01, 05, 06 and the capstone. Pinned repositories are the first thing a visitor reads.</li>
+            <li><strong>One line per repository description.</strong> "SQL foundations on a synthetic MRI operations dataset" beats "my project".</li>
+            <li><strong>Link forwards and backwards.</strong> Each README ends with "next: project 0X" and the capstone links to all eight. A reviewer should be able to walk the path.</li>
+            <li><strong>Show one query.</strong> Put a five-line SQL snippet in the README of the warehouse projects. It is the fastest way to prove the work is real.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>What interviewers actually read</strong>
+            The repository description, the README's first screen, and one code file. Everything else is supporting evidence. Spend your polish there, not on a logo.
+          </div>
+        </section>
+
+        <section class="step" id="step-8">
+          <div class="step-head"><span class="step-num">08</span><h2>Commit and check the live page</h2></div>
+          <pre data-lang="bash"><code>git add dashboard .github README.md
+git commit -m "Publish the MRI operations dashboard and case study"
+git push</code></pre>
+          <p>Wait for the workflow, then open the Pages URL in a browser and check the one thing that cannot be checked locally: the page as a stranger sees it, with no warehouse, no local files and no context.</p>
+          <div class="callout">
+            <strong>Checkpoint</strong>
+            The live page loads over HTTPS, shows the five KPIs, and its footer credits synthetic data. The README link at the top of the repository opens the same page.
+          </div>
+          <p>That is the data engineering portfolio: eight projects, one dataset, one thread from raw CSV to a published operations dashboard. If you can explain each project's decisions in two minutes, you can hold a data engineering interview conversation about all of them. <a href="powerbi-report.html">Project 09</a> then takes the same warehouse into Power BI, for the reports an imaging department actually opens.</p>
+        </section>
+
+        <section class="step" id="stretch">
+          <div class="step-head"><span class="step-num">+</span><h2>Stretch goals</h2></div>
+          <ul>
+            <li><strong>Add a scanner-utilisation view.</strong> The <code>mart_scanner_utilisation</code> table has 8 rows and 1,029 hours. A horizontal bar chart per scanner, coloured by site, makes the "balanced but low" finding obvious at a glance.</li>
+            <li><strong>Trend the backlog.</strong> Count unreported scans by month of scan date. If the backlog is concentrated in recent months, it is a lag; if it is spread across the year, it is a leak. The two need different fixes.</li>
+            <li><strong>Compare 1.5T and 3T.</strong> Median duration is 38.0 minutes at 1.5T and 39.0 at 3T, which is a useful negative result: the stronger magnet is not faster here. Add it to the case study with the caveat that protocol mix confounds it.</li>
+            <li><strong>A build check.</strong> Add a step that fails the Pages workflow if <code>site/index.html</code> is missing or smaller than 5 KB, so an empty dashboard cannot be published quietly.</li>
+          </ul>
+          <div class="callout callout-note">
+            <strong>Done means published</strong>
+            A project that only runs on your laptop is a hobby. The Pages URL is what makes this one a portfolio piece, and it is also the first link you should put on a CV.
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <nav class="pager" aria-label="Pagination">
+      <a href="pipeline-orchestration.html">
+        <span class="pager-label">Previous</span>
+        Project 07 · Orchestrate it, idempotently
+      </a>
+      <a class="pager-next" href="powerbi-report.html">
+        <span class="pager-label">Next</span>
+        Project 09 · Build the operations report in Power BI
+      </a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p style="margin:0">MRI Ops Lab — synthetic data, real practice.</p>
+    <nav aria-label="Footer">
+      <a href="../index.html">Home</a>
+      <a href="../setup.html">Setup</a>
+      <a href="../dataset.html">Dataset</a>
+      <a href="../index.html#path">All projects</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

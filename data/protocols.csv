@@ -1,0 +1,16 @@
+protocol_id,protocol_name,body_region,sequence_family,typical_minutes,contrast_required
+PRT-01,MRI Brain (standard),Neuro,T1 / T2 / FLAIR,35,n
+PRT-02,MRI Brain with contrast,Neuro,T1 + Gd,45,y
+PRT-03,MRI Brain (epilepsy protocol),Neuro,3D T1 / FLAIR,55,n
+PRT-04,MRI Cervical Spine,Spine,T2 sagittal / axial,30,n
+PRT-05,MRI Lumbar Spine,Spine,T2 sagittal / axial,30,n
+PRT-06,MRI Whole Spine,Spine,T1 / T2 / STIR,60,n
+PRT-07,MRI Knee,MSK,PD / T2 fat-sat,30,n
+PRT-08,MRI Shoulder (arthrogram),MSK,PD arthrogram,35,y
+PRT-09,MRI Liver (dynamic contrast),Body,T1 + Gd dynamic,50,y
+PRT-10,MRCP,Body,T2 heavy 3D,45,n
+PRT-11,MRI Pelvis,Body,T2 / T1,40,n
+PRT-12,MRI Prostate,Body,T2 / DWI,45,n
+PRT-13,MRA Head,Vascular,TOF,40,n
+PRT-14,MRI Cardiac (cine),Cardiac,SSFP cine,60,n
+PRT-15,MRI TMJ,MSK,PD,25,n
